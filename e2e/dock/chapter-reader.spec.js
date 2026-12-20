@@ -22,6 +22,36 @@ test('tapping a verse puts a page starting there on the overlay when something i
   await rows(dock).nth(4).click();
   await expect(overlay.locator('#ov-body')).toContainText('Jesus answered');
   await expect(overlay.locator('#ov-ref')).toContainText('John 3:5');
+  await expect(overlay.locator('#ov-ref')).not.toContainText('John 3:5-');   // just the one verse
+  await expect(overlay.locator('#ov-body')).not.toContainText('Marvel not');   // verse 7 is not pulled in
+  await dock.click('#btn-next');
+  await expect(overlay.locator('#ov-ref')).toContainText('John 3:6');
+});
+
+test('Shift-tapping a second verse shows the whole range between them, in either direction', async ({ context }) => {
+  const { dock, overlay } = await openPair(context);
+  await lookup(dock, 'John 3:1');
+  await expect(rows(dock)).toHaveCount(36);
+  await dock.click('#btn-show');
+  await rows(dock).nth(6).click();
+  await rows(dock).nth(8).click({ modifiers: ['Shift'] });
+  await expect(overlay.locator('#ov-ref')).toContainText('John 3:7-9');
+  await expect(overlay.locator('#ov-body')).toContainText('Marvel not');
+  await expect(overlay.locator('#ov-body')).toContainText('How can these things be');
+  // the anchor stays at verse 7: Shift-tapping an earlier verse reaches back from it
+  await rows(dock).nth(4).click({ modifiers: ['Shift'] });
+  await expect(overlay.locator('#ov-ref')).toContainText('John 3:5-7');
+  // a plain tap starts over with just that verse
+  await rows(dock).nth(10).click();
+  await expect(overlay.locator('#ov-ref')).not.toContainText('John 3:11-');
+});
+
+test('Shift-tap with nothing tapped yet ranges from the verse on screen', async ({ context }) => {
+  const { dock } = await openPair(context);
+  await lookup(dock, 'John 3:7');
+  await expect(rows(dock)).toHaveCount(36);
+  await rows(dock).nth(8).click({ modifiers: ['Shift'] });
+  await expect(dock.locator('#verse-text')).toHaveValue(/^Marvel not.*How can these things be/s);
 });
 
 test('tapping a verse while nothing is live only loads it', async ({ context }) => {

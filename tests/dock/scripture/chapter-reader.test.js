@@ -71,6 +71,17 @@ describe('startAt', () => {
     expect(reader.startAt(5).startVerse).toBe(5);
     expect(end(reader)).toBe(8);
   });
+
+  it('with through, shows only that verse and Next carries on after it', async () => {
+    const { reader } = setup();
+    await reader.open({ bookId: JOHN, chapter: 3, verse: 1 });
+    reader.startAt(5, 5);
+    expect([start(reader), end(reader)]).toEqual([5, 5]);
+    await reader.next();
+    expect(start(reader)).toBe(6);
+    await reader.prev();
+    expect([start(reader), end(reader)]).toEqual([5, 5]);
+  });
 });
 
 describe('next and prev', () => {

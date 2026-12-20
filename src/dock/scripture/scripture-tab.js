@@ -15,6 +15,7 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
   let plainRef = '';   // "John 3:16", used for stepping
   let refLabel = '';   // "John 3:16 - KJV", what goes on screen
   let busy = false;
+  let anchor = null;   // { verse, page }: the verse a Shift-tap ranges from
   let listKey = '';    // which chapter the Verses list is showing, so it is only redrawn when that changes
 
   const translation = () => translationSel.value || 'KJV';
@@ -25,7 +26,7 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
   });
   const list = createVerseList({
     root: $('verses'),
-    onPick: (verse) => pickVerse(verse),
+    onPick: (verse, shift) => pickVerse(verse, shift),
     onChapter: (e) => addChapterToPlan(e),
     onToggle: (versesCollapsed) => store.update({ versesCollapsed }),
   });
@@ -113,14 +114,19 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
     setStatus(refLabel, 'success');
   }
 
-  function pickVerse(verse) {
+  function pickVerse(verse, shift = false) {
     if (busy) return;
     const cur = reader.current();
-    if (cur && cur.translation !== translation()) {   // the list is still the old translation: look the verse up afresh
+    if (!cur) return;
+    if (cur.translation !== translation()) {   // the list is still the old translation: look the verse up afresh
       lookup(`${BIBLE_BOOKS[cur.bookId - 1][0]} ${cur.chapter}:${verse}`, { autoShow: session.isLive || autoShowCb.checked });
       return;
     }
-    if (!reader.startAt(verse)) return;
+    // A tap picks that one verse and remembers it. Shift-tap shows everything between that verse and this one.
+    const same = cur && anchor && anchor.page === cur.page;   // the anchor only counts while its page is still on screen
+    const from = shift ? (same ? anchor.verse : cur.page.startVerse) : verse;
+    if (!reader.startAt(Math.min(from, verse), Math.max(from, verse))) return;
+    anchor = { verse: from, page: reader.current().page };
     showPage();
     if (session.isLive || autoShowCb.checked) session.show();
   }
