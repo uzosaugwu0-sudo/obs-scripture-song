@@ -2,7 +2,6 @@ import { BIBLE_BOOKS, OT_END, GOSPEL_IDS, WISDOM_IDS, bookIndexOf } from './book
 import { translationById } from './translations.js';
 import { parseReference, buildReference, buildDisplayText } from './reference.js';
 
-export const MAX_RANGE_VERSES = 20;
 const FETCH_TIMEOUT_MS = 10000;
 const SEARCH_LIMIT = 50;
 const RANDOM_ATTEMPTS = 5;
@@ -87,20 +86,23 @@ export function createScriptureApi({
     }
 
     const last = endVerse && endVerse > verse ? endVerse : verse;
-
-    // Each verse in a range is a separate request. Without a cap, a typo like
-    // "3:1-99" fires 99 sequential calls and stalls the dock mid-service.
-    if (last - verse + 1 > MAX_RANGE_VERSES) {
-      return { error: `That range is ${last - verse + 1} verses. Show at most ${MAX_RANGE_VERSES} at once.` };
-    }
+    const notFound = { error: `"${reference}" not found in ${tr.key}. Check the chapter and verse.` };
 
     try {
       const texts = [];
-      for (let v = verse; v <= last; v += 1) {
-        const got = await getVerse(tr, bookId, chapter, v);
-        if (got.status === 404) {
-          return { error: `"${reference}" not found in ${tr.key}. Check the chapter and verse.` };
+      if (last > verse) {
+        // A range comes from one chapter request, so its length costs nothing extra.
+        const got = await chapterVerses(tr, bookId, chapter);
+        if (got.status === 404) return notFound;
+        if (got.status) return { error: `Lookup failed (${got.status}). Try again.` };
+        for (let v = verse; v <= last; v += 1) {
+          const found = got.verses.find((x) => x.n === v);
+          if (!found) return notFound;
+          texts.push(found.text);
         }
+      } else {
+        const got = await getVerse(tr, bookId, chapter, verse);
+        if (got.status === 404) return notFound;
         if (got.status) return { error: `Lookup failed (${got.status}). Try again.` };
         texts.push(got.text);
       }
@@ -116,13 +118,59 @@ export function createScriptureApi({
         endVerse:  stepEnd,
       };
     } catch (err) {
-      if (err && err.name === 'AbortError') {
-        return { error: 'Timed out after 10s. Check the connection, then try again.' };
+      return failure(err);
+    }
+  }
+
+  function failure(err) {
+    if (err && err.name === 'AbortError') {
+      return { error: 'Timed out after 10s. Check the connection, then try again.' };
+    }
+    if (err instanceof TypeError) {
+      return { error: 'No connection. Check the internet, then try again.' };
+    }
+    return { error: 'Lookup failed: ' + (err && err.message ? err.message : err) };
+  }
+
+  const cleanVerses = (list) => list
+    .filter((v) => v.n >= 1 && typeof v.text === 'string' && v.text.trim())
+    .map((v) => ({ n: v.n, text: v.text.trim() }))
+    .sort((a, b) => a.n - b.n);
+
+  /** Resolves to { verses } or { status }. Bundled Bible first, then the cache, then the network. */
+  async function chapterVerses(tr, bookId, chapter) {
+    const bundled = await offlineChapter(tr, bookId, chapter);
+    if (bundled) {
+      return { verses: cleanVerses(Object.entries(bundled).map(([n, text]) => ({ n: Number(n), text }))) };
+    }
+    const key    = `ch|${tr.id}|${bookId}|${chapter}`;
+    const cached = await cache.get(key);
+    if (Array.isArray(cached)) return { verses: cached };
+
+    const res = await fetchWithTimeout(`${apiBase}/get-chapter/${tr.id}/${bookId}/${chapter}/`);
+    if (!res.ok) return { status: res.status };
+    const data = await res.json();
+    if (!Array.isArray(data)) return { status: 502 };
+    const verses = cleanVerses(data.map((v, i) => ({
+      n: Number.isInteger(v.verse) ? v.verse : i + 1,
+      text: buildDisplayText(v.text),
+    })));
+    if (verses.length) await cache.set(key, verses);
+    return { verses };
+  }
+
+  /** A whole chapter as [{ n, text }], or { error }. */
+  async function fetchChapter(translationKey, bookId, chapter) {
+    const tr = translationById(translationKey);
+    try {
+      const got = await chapterVerses(tr, bookId, chapter);
+      if (got.status === 404 || (got.verses && !got.verses.length)) {
+        return { error: `Chapter not found in ${tr.key}.` };
       }
-      if (err instanceof TypeError) {
-        return { error: 'No connection. Check the internet, then try again.' };
-      }
-      return { error: 'Lookup failed: ' + (err && err.message ? err.message : err) };
+      if (got.status) return { error: `Lookup failed (${got.status}). Try again.` };
+      return { verses: got.verses };
+    } catch (err) {
+      return failure(err);
     }
   }
 
@@ -199,5 +247,5 @@ export function createScriptureApi({
     return { error: 'Could not pick a random verse. Check the connection.' };
   }
 
-  return { fetchVerse, fetchVerseCount, searchScripture, randomReference };
+  return { fetchVerse, fetchChapter, fetchVerseCount, searchScripture, randomReference };
 }

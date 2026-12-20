@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createScriptureApi, memoryCache, MAX_RANGE_VERSES } from '../../src/scripture/api.js';
+import { createScriptureApi, memoryCache } from '../../src/scripture/api.js';
 
 const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 
@@ -17,13 +17,15 @@ describe('fetchVerse', () => {
     expect(fetchSpy.mock.calls[0][0]).toBe('https://bolls.life/get-verse/KJV/1/1/1/');
   });
 
-  it('joins a range and refuses ranges over the cap', async () => {
-    const { api } = setup();
+  it('joins a range, however long', async () => {
+    const chapter = Array.from({ length: 36 }, (_, i) => ({ verse: i + 1, text: 'v' + (i + 1) }));
+    const { api } = setup({ fetchImpl: async () => json(chapter) });
     const r = await api.fetchVerse('John 3:16-17', 'KJV');
-    expect(r.text).toBe('In the beginning In the beginning');
+    expect(r.text).toBe('v16 v17');
     expect(r.endVerse).toBe(17);
-    const tooBig = await api.fetchVerse(`John 3:1-${MAX_RANGE_VERSES + 1}`, 'KJV');
-    expect(tooBig.error).toMatch(/Show at most 20/);
+    const whole = await api.fetchVerse('John 3:1-36', 'KJV');
+    expect(whole.text.split(' ')).toHaveLength(36);
+    expect((await api.fetchVerse('John 3:30-40', 'KJV')).error).toMatch(/not found in KJV/);
   });
 
   it('reports bad input with the old messages', async () => {
