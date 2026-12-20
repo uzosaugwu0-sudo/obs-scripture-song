@@ -239,6 +239,14 @@ export function createRenderer(doc = document, onError = () => {}) {
     bodyEl.style.fontSize = px + 'px';
   }
 
+  // The page's web font can arrive after the first fit and wrap the text differently, so fit again then.
+  let fitState = null;
+  if (doc.fonts && doc.fonts.addEventListener) {
+    doc.fonts.addEventListener('loadingdone', () => {
+      if (fitState && !stage.classList.contains('hidden')) fitCard(fitState);
+    });
+  }
+
   function restartLines() {
     stage.classList.remove('lines-go');
     void stage.offsetWidth;
@@ -252,6 +260,7 @@ export function createRenderer(doc = document, onError = () => {}) {
       applyStyles(state);
       fillContent(state);
       stage.classList.remove('hidden');
+      fitState = state;
       fitCard(state);   // after un-hiding, so the card has a real height to measure
       if (state.kind === 'timer') startTick(state.timer);
     };

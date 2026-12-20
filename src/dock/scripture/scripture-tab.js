@@ -2,6 +2,10 @@ import { $, highlightMatch } from '../shared/util.js';
 import { LANGUAGES, TRANSLATIONS } from '../../scripture/translations.js';
 import { buildReference, stepReference } from '../../scripture/reference.js';
 import { initSmartBox } from './smart-box.js';
+import { BIBLE_BOOKS } from '../../scripture/books.js';
+import { pageBudget, getScale } from '../../overlay/style-math.js';
+import { createChapterReader } from './chapter-reader.js';
+import { createVerseList } from './verse-list.js';
 
 export function initScriptureTab({ session, scripture, store, setStatus, refresh, addToPlan, isPicking = () => false }) {
   const verseText = $('verse-text'), languageSel = $('language-sel'), translationSel = $('translation-sel'),
@@ -11,8 +15,20 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
   let plainRef = '';   // "John 3:16", used for stepping
   let refLabel = '';   // "John 3:16 - KJV", what goes on screen
   let busy = false;
+  let listKey = '';    // which chapter the Verses list is showing, so it is only redrawn when that changes
 
   const translation = () => translationSel.value || 'KJV';
+  const reader = createChapterReader({
+    api: scripture,
+    getTranslation: translation,
+    getBudget: () => pageBudget('fs-' + (store.get().fontSize || 'md'), getScale(store.get())),
+  });
+  const list = createVerseList({
+    root: $('verses'),
+    onPick: (verse) => pickVerse(verse),
+    onChapter: (e) => addChapterToPlan(e),
+    onToggle: (versesCollapsed) => store.update({ versesCollapsed }),
+  });
 
   function fillLanguages() {
     LANGUAGES.forEach((lang) => {
@@ -55,11 +71,59 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
     busy = true;
     setStatus('Looking up ' + reference + '...', 'loading');
     const result = await scripture.fetchVerse(reference, translation());
+    if (result.error) { busy = false; setStatus(result.error, 'error'); return false; }
+    const opened = await reader.open({
+      bookId: result.bookId, chapter: result.chapter, verse: result.verse, through: result.endVerse || result.verse,
+    });
     busy = false;
-    if (result.error) { setStatus(result.error, 'error'); return false; }
-    apply(result);
+    if (opened) {
+      renderList();
+      showPage();
+    } else {
+      list.render({ title: chapterTitle(result.bookId, result.chapter), verses: null });
+      listKey = '';
+      apply(result);
+    }
     if (autoShow) session.show();
     return true;
+  }
+
+  const chapterTitle = (bookId, chapter) => `${BIBLE_BOOKS[bookId - 1][0]} ${chapter} · ${translation()}`;
+
+  /** Draw the chapter's verse rows, but only when the chapter or translation changed. */
+  function renderList() {
+    const cur = reader.current();
+    const key = `${translation()}|${cur.bookId}|${cur.chapter}`;
+    if (key === listKey) return;
+    listKey = key;
+    list.render({ title: chapterTitle(cur.bookId, cur.chapter), verses: cur.verses });
+  }
+
+  /** Put the reader's current page in the text box and the live bar. */
+  function showPage() {
+    const cur = reader.current();
+    verseText.value = cur.page.text;
+    plainRef = cur.reference.replace(/ \(\d+ of \d+\)$/, '');
+    refLabel = cur.reference + ' — ' + translation();
+    btnToPlan.disabled = false;
+    smart.setValue(plainRef);
+    hideResults();
+    list.highlight(cur.page.startVerse, cur.page.endVerse);
+    refresh();
+    setStatus(refLabel, 'success');
+  }
+
+  function pickVerse(verse) {
+    if (busy || !reader.startAt(verse)) return;
+    showPage();
+    if (session.isLive || autoShowCb.checked) session.show();
+  }
+
+  function addChapterToPlan(e) {
+    const cur = reader.current();
+    if (!cur) return;
+    const book = BIBLE_BOOKS[cur.bookId - 1][0];
+    addToPlan(`${book} ${cur.chapter}:${cur.verses[0].n}-${cur.verses[cur.verses.length - 1].n}`, translation(), e.shiftKey);
   }
 
   /** Put a plan reading in the tab, in the translation it was planned with, without showing it. */
@@ -77,6 +141,18 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
   async function step(dir) {
     if (!plainRef || busy) return;
     busy = true;
+    if (reader.active()) {
+      setStatus(dir > 0 ? 'Next page...' : 'Previous page...', 'loading');
+      const moved = dir > 0 ? await reader.next() : await reader.prev();
+      busy = false;
+      if (moved.stale) return;
+      if (moved.end) { setStatus('That is the end of the Bible.', ''); return; }
+      if (moved.error) { setStatus(moved.error, 'error'); return; }
+      renderList();
+      showPage();
+      if (session.isLive || autoShowCb.checked) session.show();
+      return;
+    }
     setStatus(dir > 0 ? 'Next verse...' : 'Previous verse...', 'loading');
     const next = await stepReference(plainRef, dir,
       (bookId, chapter) => scripture.fetchVerseCount(translation(), bookId, chapter));
@@ -116,6 +192,7 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
   languageSel.value = LANGUAGES.includes(saved.language) ? saved.language : 'English';
   fillTranslations(saved.translation || 'KJV');
   autoShowCb.checked = !!saved.autoShow;
+  list.setCollapsed(!!saved.versesCollapsed);
 
   languageSel.addEventListener('change', () => {
     fillTranslations();

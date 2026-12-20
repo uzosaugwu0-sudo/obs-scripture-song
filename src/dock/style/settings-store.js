@@ -2,7 +2,7 @@ import { loadSettings, saveSettings } from '../../core/settings.js';
 
 const STYLE_KEYS = ['theme', 'position', 'fontSize', 'animation', 'font', 'italic', 'opacity',
                     'scale', 'showCard', 'showTitle', 'showReference'];
-const PERSISTED_KEYS = [...STYLE_KEYS, 'customColors', 'bgImage', 'language', 'translation', 'autoShow'];
+const PERSISTED_KEYS = [...STYLE_KEYS, 'customColors', 'bgImage', 'language', 'translation', 'autoShow', 'versesCollapsed'];
 
 function pick(source, keys) {
   const out = {};
