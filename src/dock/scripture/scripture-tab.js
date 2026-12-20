@@ -120,7 +120,7 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
       lookup(`${BIBLE_BOOKS[cur.bookId - 1][0]} ${cur.chapter}:${verse}`, { autoShow: session.isLive || autoShowCb.checked });
       return;
     }
-    if (!reader.startAt(verse)) return;
+    if (!reader.startAt(verse, verse)) return;   // a tap picks that one verse; Next carries on after it
     showPage();
     if (session.isLive || autoShowCb.checked) session.show();
   }

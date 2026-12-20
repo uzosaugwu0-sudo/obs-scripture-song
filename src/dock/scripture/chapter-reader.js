@@ -35,9 +35,9 @@ export function createChapterReader({ api, getTranslation, getBudget }) {
     return true;
   }
 
-  function startAt(verse) {
+  function startAt(verse, through = Infinity) {
     if (!cur) return null;
-    const { page, nextPos } = nextPage(cur.verses, { verse, part: 0 }, getBudget());
+    const { page, nextPos } = nextPage(cur.verses, { verse, part: 0 }, getBudget(), through);
     if (!page) return null;
     history = [];
     cur = { ...cur, page, nextPos };

@@ -22,6 +22,10 @@ test('tapping a verse puts a page starting there on the overlay when something i
   await rows(dock).nth(4).click();
   await expect(overlay.locator('#ov-body')).toContainText('Jesus answered');
   await expect(overlay.locator('#ov-ref')).toContainText('John 3:5');
+  await expect(overlay.locator('#ov-ref')).not.toContainText('John 3:5-');   // just the one verse
+  await expect(overlay.locator('#ov-body')).not.toContainText('Marvel not');   // verse 7 is not pulled in
+  await dock.click('#btn-next');
+  await expect(overlay.locator('#ov-ref')).toContainText('John 3:6');
 });
 
 test('tapping a verse while nothing is live only loads it', async ({ context }) => {

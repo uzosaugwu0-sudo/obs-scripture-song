@@ -1431,9 +1431,9 @@
       cur = { bookId, chapter, verses: result.verses, translation: result.translation, page, nextPos };
       return true;
     }
-    function startAt(verse) {
+    function startAt(verse, through = Infinity) {
       if (!cur) return null;
-      const { page, nextPos } = nextPage(cur.verses, { verse, part: 0 }, getBudget());
+      const { page, nextPos } = nextPage(cur.verses, { verse, part: 0 }, getBudget(), through);
       if (!page) return null;
       history = [];
       cur = { ...cur, page, nextPos };
@@ -1681,7 +1681,7 @@
         lookup(`${BIBLE_BOOKS[cur.bookId - 1][0]} ${cur.chapter}:${verse}`, { autoShow: session.isLive || autoShowCb.checked });
         return;
       }
-      if (!reader.startAt(verse)) return;
+      if (!reader.startAt(verse, verse)) return;
       showPage();
       if (session.isLive || autoShowCb.checked) session.show();
     }

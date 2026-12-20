@@ -95,7 +95,7 @@ One box does everything. Type a reference and press **Enter**, type a book name 
 
 - **Quick books**: one-tap chips for the ten most-preached books
 - **Ranges**: `Romans 8:28-30`, any length. A range too long for the card is shown a page at a time.
-- **Verses list**: once a verse is loaded, its whole chapter appears under the lookup box, one tap per verse. Tapping a verse starts a **page** there, with as many following verses as fit the card; the verses on screen are highlighted. The list scrolls and can be collapsed. **+ Chapter** adds the whole chapter to the plan (for example `John 3:1-36`).
+- **Verses list**: once a verse is loaded, its whole chapter appears under the lookup box, one tap per verse. Tapping a verse shows just that verse (highlighted in the list); **Next** then moves on to the verses after it, a **page** at a time with as many verses as fit the card. The list scrolls and can be collapsed. **+ Chapter** adds the whole chapter to the plan (for example `John 3:1-36`).
 - **Edit before you show**: the verse text box is editable, so you can trim a long verse or fix spacing without affecting the lookup
 - **Next / Previous**: move page by page (a page is whole verses; a single very long verse is split into parts), rolling over chapter and book boundaries. While something is live, stepping updates the screen immediately. The card never grows past half the screen height: the overlay shrinks the text if it must. If a chapter cannot be loaded (offline, translation not bundled) the list says so and Next / Previous step one verse at a time.
 - **Word search**: type words you remember and pick the verse from the list
