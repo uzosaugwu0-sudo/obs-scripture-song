@@ -98,3 +98,13 @@ test('without a loadable chapter the list says so and Next still steps one verse
   await expect(overlay.locator('#ov-ref')).toContainText('John 3:17');
   await expect(overlay.locator('#ov-body')).toContainText('Mocked verse 17');
 });
+
+test('a whole-chapter plan reading loads as page 1 of that chapter', async ({ context }) => {
+  const { dock } = await openPair(context);
+  await lookup(dock, 'John 3:16');
+  await dock.click('#btn-chapter-to-plan');
+  await dock.click('#tab-plan');
+  await dock.locator('.plan-item .plan-title').click();
+  await expect(dock.locator('#verse-text')).toHaveValue(/^There was a man of the Pharisees/);
+  await expect(dock.locator('#verses-title')).toHaveText('John 3 · KJV');
+});
