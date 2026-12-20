@@ -64,6 +64,51 @@ describe('translation of the loaded chapter', () => {
   });
 });
 
+describe('startSet', () => {
+  it('shows separate verses together, in order, with a grouped reference', async () => {
+    const { reader } = setup();
+    await reader.open({ bookId: JOHN, chapter: 3, verse: 1 });
+    reader.startSet([7, 3]);
+    expect(reader.current().page.verses).toEqual([3, 7]);
+    expect(reader.current().page.text).toBe('word3 word7');
+    expect(reader.current().reference).toBe('John 3:3, 7');
+    reader.startSet([3, 4, 5, 9]);
+    expect(reader.current().reference).toBe('John 3:3-5, 9');
+    expect(reader.current().groups).toEqual([[3, 5], [9, 9]]);
+    reader.startSet([4, 5]);
+    expect(reader.current().reference).toBe('John 3:4-5');
+  });
+
+  it('Next carries on after the highest selected verse', async () => {
+    const { reader } = setup();
+    await reader.open({ bookId: JOHN, chapter: 3, verse: 1 });
+    reader.startSet([2, 4]);
+    await reader.next();
+    expect(start(reader)).toBe(5);
+  });
+
+  it('a selection too big for one page is paged, then carries on', async () => {
+    const { reader } = setup();
+    await reader.open({ bookId: JOHN, chapter: 3, verse: 1 });
+    reader.startSet([1, 2, 3, 4, 5, 6, 8]);
+    expect(reader.current().page.verses).toEqual([1, 2, 3, 4]);
+    await reader.next();
+    expect(reader.current().page.verses).toEqual([5, 6, 8]);
+    await reader.next();
+    expect(start(reader)).toBe(9);
+    await reader.prev();
+    expect(reader.current().page.verses).toEqual([5, 6, 8]);
+  });
+
+  it('ignores an empty or unknown selection', async () => {
+    const { reader } = setup();
+    await reader.open({ bookId: JOHN, chapter: 3, verse: 1 });
+    expect(reader.startSet([])).toBeNull();
+    expect(reader.startSet([99])).toBeNull();
+    expect(start(reader)).toBe(1);
+  });
+});
+
 describe('startAt', () => {
   it('begins a page at the tapped verse', async () => {
     const { reader } = setup();

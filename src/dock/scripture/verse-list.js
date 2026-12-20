@@ -29,7 +29,7 @@ export function createVerseList({ root, onPick, onChapter, onToggle }) {
     const text = document.createElement('span');
     text.textContent = verse.text;
     button.append(number, text);
-    button.addEventListener('click', (e) => onPick(verse.n, e.shiftKey));
+    button.addEventListener('click', (e) => onPick(verse.n, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey }));
     li.appendChild(button);
     return { li, button, n: verse.n };
   }
@@ -50,10 +50,11 @@ export function createVerseList({ root, onPick, onChapter, onToggle }) {
     list.replaceChildren(...rows.map((r) => r.li));
   }
 
-  function highlight(startVerse, endVerse) {
+  function highlight(numbers) {
+    const shown = new Set(numbers);
     let first = null;
     for (const row of rows) {
-      const on = row.n >= startVerse && row.n <= endVerse;
+      const on = shown.has(row.n);
       row.button.classList.toggle('on', on);
       if (on && !first) first = row;
     }

@@ -8,6 +8,18 @@ import { buildReference } from '../../scripture/reference.js';
  * A snapshot is { bookId, chapter, verses, page, nextPos }; next() pushes the one it leaves
  * onto a history stack so prev() returns to exactly the page that was there before.
  */
+/** The shown verse numbers as runs of neighbours in the chapter: [[3, 5], [9, 9]]. */
+function runsOf(numbers, chapterVerses) {
+  const place = new Map(chapterVerses.map((v, i) => [v.n, i]));
+  const runs = [];
+  for (const n of numbers) {
+    const last = runs[runs.length - 1];
+    if (last && place.get(n) === place.get(last[1]) + 1) last[1] = n;
+    else runs.push([n, n]);
+  }
+  return runs;
+}
+
 export function createChapterReader({ api, getTranslation, getBudget }) {
   let cur = null;
   let history = [];
@@ -40,12 +52,36 @@ export function createChapterReader({ api, getTranslation, getBudget }) {
     const { page, nextPos } = nextPage(cur.verses, { verse, part: 0 }, getBudget(), through);
     if (!page) return null;
     history = [];
-    cur = { ...cur, page, nextPos };
+    cur = { ...cur, page, nextPos, sel: null };
+    return page;
+  }
+
+  const afterVerse = (verses, max) => {
+    const v = verses.find((x) => x.n > max);
+    return v ? { verse: v.n, part: 0 } : null;
+  };
+
+  /** Show separate verses together (Ctrl-tap). Too many for one page are paged; Next then carries on after the highest. */
+  function startSet(numbers) {
+    if (!cur) return null;
+    const wanted = new Set(numbers);
+    const sel = cur.verses.filter((v) => wanted.has(v.n));
+    if (!sel.length) return null;
+    const { page, nextPos } = nextPage(sel, { verse: sel[0].n, part: 0 }, getBudget());
+    const selMax = sel[sel.length - 1].n;
+    history = [];
+    cur = { ...cur, page, nextPos: nextPos || afterVerse(cur.verses, selMax), sel: nextPos ? sel : null, selMax };
     return page;
   }
 
   async function next() {
     if (!cur) return { error: 'No chapter is loaded.' };
+    if (cur.nextPos && cur.sel) {   // still inside a Ctrl-tap selection that needs more than one page
+      const { page, nextPos } = nextPage(cur.sel, cur.nextPos, getBudget());
+      history.push(cur);
+      cur = { ...cur, page, nextPos: nextPos || afterVerse(cur.verses, cur.selMax), sel: nextPos ? cur.sel : null };
+      return { page };
+    }
     if (cur.nextPos) {
       const { page, nextPos } = nextPage(cur.verses, cur.nextPos, getBudget());
       history.push(cur);
@@ -74,7 +110,7 @@ export function createChapterReader({ api, getTranslation, getBudget }) {
     }
     const before = prevPage(cur.verses, cur.page.startPos, getBudget());
     if (before) {
-      cur = { ...cur, page: before, nextPos: cur.page.startPos };
+      cur = { ...cur, page: before, nextPos: cur.page.startPos, sel: null };
       return { page: before };
     }
     let bookId = cur.bookId, chapter = cur.chapter - 1;
@@ -94,11 +130,14 @@ export function createChapterReader({ api, getTranslation, getBudget }) {
   function current() {
     if (!cur) return null;
     const { bookId, chapter, verses, page, translation } = cur;
+    const book = BIBLE_BOOKS[bookId - 1][0];
+    const groups = runsOf(page.verses, verses);
+    const span = buildReference(book, chapter, page.startVerse, page.endVerse);
     const part = page.parts > 1 ? ` (${page.part} of ${page.parts})` : '';
-    return {
-      page, bookId, chapter, verses, translation,
-      reference: buildReference(BIBLE_BOOKS[bookId - 1][0], chapter, page.startVerse, page.endVerse) + part,
-    };
+    const reference = groups.length === 1
+      ? span + part
+      : `${book} ${chapter}:` + groups.map(([a, b]) => (a === b ? a : `${a}-${b}`)).join(', ');
+    return { page, bookId, chapter, verses, translation, groups, span, reference };
   }
 
   /** Load the same chapter again (a translation change), keeping the page's first verse. */
@@ -115,5 +154,5 @@ export function createChapterReader({ api, getTranslation, getBudget }) {
     history = [];
   }
 
-  return { open, startAt, next, prev, current, reload, reset, active: () => cur !== null };
+  return { open, startAt, startSet, next, prev, current, reload, reset, active: () => cur !== null };
 }

@@ -46,6 +46,42 @@ test('Shift-tapping a second verse shows the whole range between them, in either
   await expect(overlay.locator('#ov-ref')).not.toContainText('John 3:11-');
 });
 
+test('Ctrl-tap adds and removes separate verses, which show together', async ({ context }) => {
+  const { dock, overlay } = await openPair(context);
+  await lookup(dock, 'John 3:1');
+  await expect(rows(dock)).toHaveCount(36);
+  await dock.click('#btn-show');
+  await rows(dock).nth(2).click();
+  await rows(dock).nth(6).click({ modifiers: ['Control'] });
+  await rows(dock).nth(11).click({ modifiers: ['Control'] });
+  await expect(overlay.locator('#ov-ref')).toContainText('John 3:3, 7, 12');
+  await expect(overlay.locator('#ov-body')).toContainText('Marvel not');
+  await expect(overlay.locator('#ov-body')).toContainText('earthly things');
+  await expect(overlay.locator('#ov-body')).not.toContainText('How can a man be born');
+  await expect(rows(dock).nth(6)).toHaveClass(/on/);
+  await expect(rows(dock).nth(3)).not.toHaveClass(/on/);
+  // Ctrl-tap a selected verse takes it out again
+  await rows(dock).nth(6).click({ modifiers: ['Control'] });
+  await expect(overlay.locator('#ov-ref')).toContainText('John 3:3, 12');
+  // Next carries on after the highest selected verse
+  await dock.click('#btn-next');
+  await expect(overlay.locator('#ov-ref')).toContainText('John 3:13');
+});
+
+test('+ Plan adds each run of a Ctrl-tap selection as its own reading', async ({ context }) => {
+  const { dock } = await openPair(context);
+  await lookup(dock, 'John 3:1');
+  await expect(rows(dock)).toHaveCount(36);
+  await rows(dock).nth(2).click();
+  await rows(dock).nth(3).click({ modifiers: ['Control'] });
+  await rows(dock).nth(11).click({ modifiers: ['Control'] });
+  await dock.click('#btn-verse-to-plan');
+  await dock.click('#tab-plan');
+  await expect(dock.locator('.plan-item')).toHaveCount(2);
+  await expect(dock.locator('#plan-list')).toContainText('John 3:3-4');
+  await expect(dock.locator('#plan-list')).toContainText('John 3:12');
+});
+
 test('Shift-tap with nothing tapped yet ranges from the verse on screen', async ({ context }) => {
   const { dock } = await openPair(context);
   await lookup(dock, 'John 3:7');
