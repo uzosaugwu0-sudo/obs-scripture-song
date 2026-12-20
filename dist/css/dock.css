@@ -134,6 +134,19 @@ button:disabled { cursor: default; }
 .chips button:hover { color: var(--text); }
 .chips button.on { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-bg); }
 
+/* Verses list in the Scripture tab: scrolls inside a fixed height so a long chapter never pushes the tab away */
+.verses-toggle { text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.verse-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 220px; overflow-y: auto; position: relative;
+  border: 1px solid var(--border); border-radius: var(--r-field); }
+.verse-row { display: flex; gap: 8px; width: 100%; min-width: 0; padding: 7px 10px; text-align: left; background: none;
+  border: 0; border-bottom: 1px solid var(--border); color: var(--text); cursor: pointer; }
+.verse-list li:last-child .verse-row { border-bottom: none; }
+.verse-row b { flex: none; min-width: 2.2ch; text-align: right; color: var(--accent); }
+.verse-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.verse-row:hover { background: var(--surface); }
+.verse-row.on { background: var(--accent-bg); color: var(--accent-ink); }
+.verse-empty { padding: 10px; color: var(--dim); }
+
 .seg { display: flex; background: var(--surface); border-radius: var(--r-control); padding: 3px; gap: 2px; }
 .seg button { flex: 1; background: none; border: none; padding: 6px 4px; border-radius: 6px; color: var(--dim); font-weight: 600; }
 .seg button.on { background: var(--accent-bg); color: var(--accent-ink); }

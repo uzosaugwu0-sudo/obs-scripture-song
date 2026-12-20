@@ -143,6 +143,13 @@
     </div>
     <ul id="search-results" class="results hidden"></ul>
     <div id="quick-books" class="chips" aria-label="Quick books"></div>
+    <div id="verses" class="block hidden">
+      <div class="row between">
+        <button id="verses-toggle" class="btn btn-ghost grow verses-toggle" type="button" aria-expanded="true"><span id="verses-arrow">&#9662;</span> <span id="verses-title"></span></button>
+        <button id="btn-chapter-to-plan" class="btn btn-ghost" type="button">+ Chapter</button>
+      </div>
+      <ul id="verse-list" class="verse-list"></ul>
+    </div>
     <div class="block">
       <label class="lbl" for="verse-text">Verse text <span class="faint">(edit before it goes live)</span></label>
       <textarea id="verse-text" class="area" placeholder="Look up a reference and the text appears here"></textarea>

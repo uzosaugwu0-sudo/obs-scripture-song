@@ -279,6 +279,16 @@
     }
     return Math.round(size * scale);
   }
+  var MAX_CARD_VH = 50;
+  function cardCapPx(screenPx, minHeightPx) {
+    return Math.max(MAX_CARD_VH / 100 * screenPx, minHeightPx);
+  }
+  function fitFontSize(startPx, floorPx, measure, maxHeightPx) {
+    const floor = Math.min(floorPx, startPx);
+    let px = startPx;
+    while (px > floor && measure(px) > maxHeightPx) px -= 1;
+    return px;
+  }
 
   // src/overlay/split-lines.js
   var MIN_PIECE = 12;
@@ -349,6 +359,8 @@
   var LT_NAME_SCALE = 0.9;
   var LT_INFO_SCALE = 0.56;
   var LT_LOGO_SCALE = 1.2;
+  var FIT_KINDS = ["verse", "song", "announcement"];
+  var FIT_FLOOR_PX = 18;
   function createRenderer(doc = document, onError = () => {
   }) {
     const stage = doc.getElementById("stage");
@@ -523,6 +535,24 @@
       }
       scaleText(body, "fs-" + (state.fontSize || "md"), getScale(state));
     }
+    function fitCard(state) {
+      if (!FIT_KINDS.includes(state.kind)) return;
+      const screenPx = (doc.defaultView || window).innerHeight;
+      const minPx = (parseFloat(card.style.minHeight) || 0) / 100 * screenPx;
+      const capPx = cardCapPx(screenPx, minPx);
+      const start = parseFloat(bodyEl.style.fontSize) || FIT_FLOOR_PX;
+      const px = fitFontSize(start, FIT_FLOOR_PX, (size) => {
+        bodyEl.style.fontSize = size + "px";
+        return card.offsetHeight;
+      }, capPx);
+      bodyEl.style.fontSize = px + "px";
+    }
+    let fitState = null;
+    if (doc.fonts && doc.fonts.addEventListener) {
+      doc.fonts.addEventListener("loadingdone", () => {
+        if (fitState && !stage.classList.contains("hidden")) fitCard(fitState);
+      });
+    }
     function restartLines() {
       stage.classList.remove("lines-go");
       void stage.offsetWidth;
@@ -535,6 +565,8 @@
         applyStyles(state);
         fillContent(state);
         stage.classList.remove("hidden");
+        fitState = state;
+        fitCard(state);
         if (state.kind === "timer") startTick(state.timer);
       };
       CARD_STATES.forEach((c) => card.classList.remove(c));

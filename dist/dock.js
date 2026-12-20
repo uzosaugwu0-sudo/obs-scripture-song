@@ -410,7 +410,7 @@
     "showTitle",
     "showReference"
   ];
-  var PERSISTED_KEYS = [...STYLE_KEYS, "customColors", "bgImage", "language", "translation", "autoShow"];
+  var PERSISTED_KEYS = [...STYLE_KEYS, "customColors", "bgImage", "language", "translation", "autoShow", "versesCollapsed"];
   function pick(source, keys) {
     const out = {};
     for (const key of keys) if (key in source) out[key] = source[key];
@@ -798,7 +798,6 @@
   }
 
   // src/scripture/api.js
-  var MAX_RANGE_VERSES = 20;
   var FETCH_TIMEOUT_MS = 1e4;
   var SEARCH_LIMIT = 50;
   var RANDOM_ATTEMPTS = 5;
@@ -871,16 +870,21 @@
         return { error: `${BIBLE_BOOKS[idx][0]} has ${BIBLE_BOOKS[idx][2]} chapters.` };
       }
       const last = endVerse && endVerse > verse ? endVerse : verse;
-      if (last - verse + 1 > MAX_RANGE_VERSES) {
-        return { error: `That range is ${last - verse + 1} verses. Show at most ${MAX_RANGE_VERSES} at once.` };
-      }
+      const notFound = { error: `"${reference}" not found in ${tr.key}. Check the chapter and verse.` };
       try {
         const texts = [];
-        for (let v = verse; v <= last; v += 1) {
-          const got = await getVerse(tr, bookId, chapter, v);
-          if (got.status === 404) {
-            return { error: `"${reference}" not found in ${tr.key}. Check the chapter and verse.` };
+        if (last > verse) {
+          const got = await chapterVerses(tr, bookId, chapter);
+          if (got.status === 404) return notFound;
+          if (got.status) return { error: `Lookup failed (${got.status}). Try again.` };
+          const byNumber = new Map(got.verses.map((x) => [x.n, x.text]));
+          if (!byNumber.has(verse) || !byNumber.has(last)) return notFound;
+          for (let v = verse; v <= last; v += 1) {
+            if (byNumber.has(v)) texts.push(byNumber.get(v));
           }
+        } else {
+          const got = await getVerse(tr, bookId, chapter, verse);
+          if (got.status === 404) return notFound;
           if (got.status) return { error: `Lookup failed (${got.status}). Try again.` };
           texts.push(got.text);
         }
@@ -896,13 +900,49 @@
           endVerse: stepEnd
         };
       } catch (err) {
-        if (err && err.name === "AbortError") {
-          return { error: "Timed out after 10s. Check the connection, then try again." };
+        return failure(err);
+      }
+    }
+    function failure(err) {
+      if (err && err.name === "AbortError") {
+        return { error: "Timed out after 10s. Check the connection, then try again." };
+      }
+      if (err instanceof TypeError) {
+        return { error: "No connection. Check the internet, then try again." };
+      }
+      return { error: "Lookup failed: " + (err && err.message ? err.message : err) };
+    }
+    const cleanVerses = (list) => list.filter((v) => v.n >= 1 && typeof v.text === "string" && v.text.trim()).map((v) => ({ n: v.n, text: v.text.trim() })).sort((a, b) => a.n - b.n);
+    async function chapterVerses(tr, bookId, chapter) {
+      const bundled = await offlineChapter(tr, bookId, chapter);
+      if (bundled) {
+        return { verses: cleanVerses(Object.entries(bundled).map(([n, text]) => ({ n: Number(n), text }))) };
+      }
+      const key = `ch|${tr.id}|${bookId}|${chapter}`;
+      const cached = await cache.get(key);
+      if (Array.isArray(cached)) return { verses: cached };
+      const res = await fetchWithTimeout(`${apiBase}/get-chapter/${tr.id}/${bookId}/${chapter}/`);
+      if (!res.ok) return { status: res.status };
+      const data = await res.json();
+      if (!Array.isArray(data)) return { status: 502 };
+      const verses = cleanVerses(data.map((v, i) => ({
+        n: Number.isInteger(v.verse) ? v.verse : i + 1,
+        text: buildDisplayText(v.text)
+      })));
+      if (verses.length) await cache.set(key, verses);
+      return { verses };
+    }
+    async function fetchChapter(translationKey, bookId, chapter) {
+      const tr = translationById(translationKey);
+      try {
+        const got = await chapterVerses(tr, bookId, chapter);
+        if (got.status === 404 || got.verses && !got.verses.length) {
+          return { error: `Chapter not found in ${tr.key}.` };
         }
-        if (err instanceof TypeError) {
-          return { error: "No connection. Check the internet, then try again." };
-        }
-        return { error: "Lookup failed: " + (err && err.message ? err.message : err) };
+        if (got.status) return { error: `Lookup failed (${got.status}). Try again.` };
+        return { verses: got.verses };
+      } catch (err) {
+        return failure(err);
       }
     }
     async function fetchVerseCount(translationKey, bookId, chapter) {
@@ -979,7 +1019,7 @@
       }
       return { error: "Could not pick a random verse. Check the connection." };
     }
-    return { fetchVerse, fetchVerseCount, searchScripture, randomReference };
+    return { fetchVerse, fetchChapter, fetchVerseCount, searchScripture, randomReference };
   }
 
   // src/scripture/offline.js
@@ -1223,13 +1263,338 @@
     };
   }
 
+  // src/overlay/style-math.js
+  var CARD_DEFAULT = { frosted: true, "frosted-light": true, pure: false, "sacred-light": true, custom: true };
+  var SIZE_RANGE = {
+    "fs-sm": { min: 26, max: 34 },
+    "fs-md": { min: 34, max: 46 },
+    "fs-lg": { min: 46, max: 58 },
+    "fs-xl": { min: 58, max: 72 }
+  };
+  var MIN_HEIGHT_VH = { "fs-sm": 18, "fs-md": 24, "fs-lg": 32, "fs-xl": 42 };
+  var LABEL_REM = { "fs-sm": 0.9, "fs-md": 1.1, "fs-lg": 1.3, "fs-xl": 1.55 };
+  function defaultShowCard(theme) {
+    return CARD_DEFAULT[theme] ?? true;
+  }
+  function getScale(state) {
+    const raw = state.scale !== void 0 ? state.scale : 100;
+    return Math.max(0.5, Math.min(1.5, raw / 100));
+  }
+  var MAX_CARD_VH = 50;
+  var REF_HEIGHT_PX = 1080;
+  var REF_BODY_WIDTH_PX = 1560;
+  var LINE_HEIGHT = 1.7;
+  var AVG_GLYPH_EM = 0.55;
+  var BUDGET_MARGIN = 0.85;
+  var MIN_BUDGET = 40;
+  function pageBudget(sizeClass, scale) {
+    const cls = SIZE_RANGE[sizeClass] ? sizeClass : "fs-md";
+    const capPx = Math.max(MAX_CARD_VH, MIN_HEIGHT_VH[cls] * scale) / 100 * REF_HEIGHT_PX;
+    const usable = capPx - (28 + 24) * scale - LABEL_REM[cls] * 16 * LINE_HEIGHT;
+    const font = SIZE_RANGE[cls].min * scale;
+    const lines = Math.max(1, Math.floor(usable / (font * LINE_HEIGHT)));
+    const perLine = Math.max(1, Math.floor(REF_BODY_WIDTH_PX / (font * AVG_GLYPH_EM)));
+    return Math.max(MIN_BUDGET, Math.floor(lines * perLine * BUDGET_MARGIN));
+  }
+
+  // src/scripture/pages.js
+  var SENTENCE = /[^.!?。！？]+[.!?。！？]+["'”’)\]]*|[^.!?。！？]+$/g;
+  var CLAUSE = /[^,;，；、]+[,;，；、]?/g;
+  var LEVELS = [
+    (t) => t.match(SENTENCE) || [t],
+    (t) => t.match(CLAUSE) || [t],
+    (t) => t.split(/\s+/),
+    (t) => Array.from(t)
+  ];
+  function pack(units, budget, level) {
+    const sep = level >= LEVELS.length - 1 ? "" : " ";
+    const out = [];
+    let cur = "";
+    for (const raw of units) {
+      const u = raw.trim();
+      if (!u) continue;
+      if (u.length > budget) {
+        if (cur) {
+          out.push(cur);
+          cur = "";
+        }
+        out.push(...splitAt(u, budget, level + 1));
+      } else if (cur && (cur + sep + u).length > budget) {
+        out.push(cur);
+        cur = u;
+      } else {
+        cur = cur ? cur + sep + u : u;
+      }
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+  function splitAt(text, budget, level) {
+    const lvl = Math.min(level, LEVELS.length - 1);
+    return pack(LEVELS[lvl](text), budget, lvl);
+  }
+  function splitVerse(text, budget) {
+    const t = (text || "").trim();
+    if (t.length <= budget) return [t];
+    return splitAt(t, budget, 0);
+  }
+  var posOf = (verse, part = 0) => ({ verse, part });
+  function splitPage(v, parts, part) {
+    const p = Math.min(part, parts.length - 1);
+    return {
+      startVerse: v.n,
+      endVerse: v.n,
+      part: p + 1,
+      parts: parts.length,
+      text: parts[p],
+      startPos: posOf(v.n, p),
+      endPos: posOf(v.n, p)
+    };
+  }
+  function wholePage(group, text) {
+    const first = group[0], last = group[group.length - 1];
+    return {
+      startVerse: first.n,
+      endVerse: last.n,
+      part: 1,
+      parts: 1,
+      text,
+      startPos: posOf(first.n),
+      endPos: posOf(last.n)
+    };
+  }
+  function nextPage(verses, pos, budget, through = Infinity) {
+    const i = verses.findIndex((v2) => v2.n >= pos.verse);
+    if (i === -1) return { page: null, nextPos: null };
+    const v = verses[i];
+    const part = v.n === pos.verse ? pos.part : 0;
+    const parts = splitVerse(v.text, budget);
+    const after = (j2) => verses[j2] ? posOf(verses[j2].n) : null;
+    if (parts.length > 1) {
+      const page = splitPage(v, parts, part);
+      return { page, nextPos: page.part < parts.length ? posOf(v.n, page.part) : after(i + 1) };
+    }
+    const group = [v];
+    let text = v.text.trim();
+    let j = i + 1;
+    while (verses[j] && verses[j].n <= through && verses[j].text.length <= budget && text.length + 1 + verses[j].text.trim().length <= budget) {
+      group.push(verses[j]);
+      text += " " + verses[j].text.trim();
+      j += 1;
+    }
+    return { page: wholePage(group, text), nextPos: after(j) };
+  }
+  function prevPage(verses, pos, budget) {
+    if (pos.part > 0) {
+      const v = verses.find((x) => x.n === pos.verse);
+      return v ? splitPage(v, splitVerse(v.text, budget), pos.part - 1) : null;
+    }
+    let k = -1;
+    verses.forEach((v, idx) => {
+      if (v.n < pos.verse) k = idx;
+    });
+    if (k === -1) return null;
+    const parts = splitVerse(verses[k].text, budget);
+    if (parts.length > 1) return splitPage(verses[k], parts, parts.length - 1);
+    const group = [verses[k]];
+    let text = verses[k].text.trim();
+    let s = k - 1;
+    while (s >= 0 && verses[s].text.length <= budget && text.length + 1 + verses[s].text.trim().length <= budget) {
+      group.unshift(verses[s]);
+      text = verses[s].text.trim() + " " + text;
+      s -= 1;
+    }
+    return wholePage(group, text);
+  }
+
+  // src/dock/scripture/chapter-reader.js
+  function createChapterReader({ api, getTranslation, getBudget }) {
+    let cur = null;
+    let history = [];
+    let token = 0;
+    async function load(bookId, chapter) {
+      const mine = ++token;
+      const translation = getTranslation();
+      const result = await api.fetchChapter(translation, bookId, chapter);
+      if (mine !== token) return { stale: true };
+      return result.error ? result : { ...result, translation };
+    }
+    const firstPos = (verses) => ({ verse: verses[0].n, part: 0 });
+    async function open({ bookId, chapter, verse, through = Infinity }) {
+      const result = await load(bookId, chapter);
+      if (result.stale) return false;
+      history = [];
+      cur = null;
+      if (result.error) return false;
+      const { page, nextPos } = nextPage(result.verses, { verse, part: 0 }, getBudget(), through);
+      if (!page) return false;
+      cur = { bookId, chapter, verses: result.verses, translation: result.translation, page, nextPos };
+      return true;
+    }
+    function startAt(verse) {
+      if (!cur) return null;
+      const { page, nextPos } = nextPage(cur.verses, { verse, part: 0 }, getBudget());
+      if (!page) return null;
+      history = [];
+      cur = { ...cur, page, nextPos };
+      return page;
+    }
+    async function next() {
+      if (!cur) return { error: "No chapter is loaded." };
+      if (cur.nextPos) {
+        const { page: page2, nextPos: nextPos2 } = nextPage(cur.verses, cur.nextPos, getBudget());
+        history.push(cur);
+        cur = { ...cur, page: page2, nextPos: nextPos2 };
+        return { page: page2 };
+      }
+      let bookId = cur.bookId, chapter = cur.chapter + 1;
+      if (chapter > BIBLE_BOOKS[bookId - 1][2]) {
+        bookId += 1;
+        chapter = 1;
+        if (bookId > BIBLE_BOOKS.length) return { end: true };
+      }
+      const result = await load(bookId, chapter);
+      if (result.stale || result.error) return result;
+      const { page, nextPos } = nextPage(result.verses, firstPos(result.verses), getBudget());
+      history.push(cur);
+      cur = { bookId, chapter, verses: result.verses, translation: result.translation, page, nextPos };
+      return { page };
+    }
+    async function prev() {
+      if (!cur) return { error: "No chapter is loaded." };
+      if (history.length) {
+        cur = history.pop();
+        return { page: cur.page };
+      }
+      const before = prevPage(cur.verses, cur.page.startPos, getBudget());
+      if (before) {
+        cur = { ...cur, page: before, nextPos: cur.page.startPos };
+        return { page: before };
+      }
+      let bookId = cur.bookId, chapter = cur.chapter - 1;
+      if (chapter < 1) {
+        bookId -= 1;
+        if (bookId < 1) return { end: true };
+        chapter = BIBLE_BOOKS[bookId - 1][2];
+      }
+      const result = await load(bookId, chapter);
+      if (result.stale || result.error) return result;
+      const last = result.verses[result.verses.length - 1].n;
+      const page = prevPage(result.verses, { verse: last + 1, part: 0 }, getBudget());
+      cur = { bookId, chapter, verses: result.verses, translation: result.translation, page, nextPos: null };
+      return { page };
+    }
+    function current() {
+      if (!cur) return null;
+      const { bookId, chapter, verses, page, translation } = cur;
+      const part = page.parts > 1 ? ` (${page.part} of ${page.parts})` : "";
+      return {
+        page,
+        bookId,
+        chapter,
+        verses,
+        translation,
+        reference: buildReference(BIBLE_BOOKS[bookId - 1][0], chapter, page.startVerse, page.endVerse) + part
+      };
+    }
+    function reload() {
+      if (!cur) return Promise.resolve(false);
+      const { bookId, chapter, page } = cur;
+      return open({ bookId, chapter, verse: page.startVerse, through: page.endVerse });
+    }
+    function reset() {
+      token += 1;
+      cur = null;
+      history = [];
+    }
+    return { open, startAt, next, prev, current, reload, reset, active: () => cur !== null };
+  }
+
+  // src/dock/scripture/verse-list.js
+  function createVerseList({ root, onPick, onChapter, onToggle }) {
+    const toggle = root.querySelector("#verses-toggle");
+    const arrow = root.querySelector("#verses-arrow");
+    const title = root.querySelector("#verses-title");
+    const chapterBtn = root.querySelector("#btn-chapter-to-plan");
+    const list = root.querySelector("#verse-list");
+    let collapsed = false;
+    let rows = [];
+    function setCollapsed(value) {
+      collapsed = !!value;
+      list.classList.toggle("hidden", collapsed);
+      toggle.setAttribute("aria-expanded", String(!collapsed));
+      arrow.textContent = collapsed ? "\u25B8" : "\u25BE";
+    }
+    function makeRow(verse) {
+      const li = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "verse-row";
+      button.dataset.verse = String(verse.n);
+      const number = document.createElement("b");
+      number.textContent = String(verse.n);
+      const text = document.createElement("span");
+      text.textContent = verse.text;
+      button.append(number, text);
+      button.addEventListener("click", () => onPick(verse.n));
+      li.appendChild(button);
+      return { li, button, n: verse.n };
+    }
+    function render({ title: heading, verses }) {
+      root.classList.remove("hidden");
+      title.textContent = heading;
+      chapterBtn.disabled = !verses;
+      if (!verses) {
+        rows = [];
+        const li = document.createElement("li");
+        li.className = "verse-empty";
+        li.textContent = "Verse list unavailable";
+        list.replaceChildren(li);
+        return;
+      }
+      rows = verses.map(makeRow);
+      list.replaceChildren(...rows.map((r) => r.li));
+    }
+    function highlight(startVerse, endVerse) {
+      let first = null;
+      for (const row of rows) {
+        const on = row.n >= startVerse && row.n <= endVerse;
+        row.button.classList.toggle("on", on);
+        if (on && !first) first = row;
+      }
+      if (!first || collapsed) return;
+      const top = first.li.offsetTop;
+      if (top < list.scrollTop || top + first.li.offsetHeight > list.scrollTop + list.clientHeight) {
+        list.scrollTop = Math.max(0, top - 4);
+      }
+    }
+    toggle.addEventListener("click", () => {
+      setCollapsed(!collapsed);
+      onToggle(collapsed);
+    });
+    chapterBtn.addEventListener("click", (e) => onChapter(e));
+    return { render, highlight, setCollapsed };
+  }
+
   // src/dock/scripture/scripture-tab.js
   function initScriptureTab({ session, scripture, store, setStatus, refresh, addToPlan, isPicking = () => false }) {
     const verseText = $("verse-text"), languageSel = $("language-sel"), translationSel = $("translation-sel"), autoShowCb = $("auto-show-cb"), randomScope = $("random-scope"), btnRandom = $("btn-random"), btnToPlan = $("btn-verse-to-plan"), results = $("search-results");
     let plainRef = "";
     let refLabel = "";
     let busy = false;
+    let listKey = "";
     const translation = () => translationSel.value || "KJV";
+    const reader = createChapterReader({
+      api: scripture,
+      getTranslation: translation,
+      getBudget: () => pageBudget("fs-" + (store.get().fontSize || "md"), getScale(store.get()))
+    });
+    const list = createVerseList({
+      root: $("verses"),
+      onPick: (verse) => pickVerse(verse),
+      onChapter: (e) => addChapterToPlan(e),
+      onToggle: (versesCollapsed) => store.update({ versesCollapsed })
+    });
     function fillLanguages() {
       LANGUAGES.forEach((lang) => {
         const option = document.createElement("option");
@@ -1266,14 +1631,65 @@
       busy = true;
       setStatus("Looking up " + reference + "...", "loading");
       const result = await scripture.fetchVerse(reference, translation());
-      busy = false;
       if (result.error) {
+        busy = false;
         setStatus(result.error, "error");
         return false;
       }
-      apply(result);
+      const opened = await reader.open({
+        bookId: result.bookId,
+        chapter: result.chapter,
+        verse: result.verse,
+        through: result.endVerse || result.verse
+      });
+      busy = false;
+      if (opened) {
+        renderList();
+        showPage();
+      } else {
+        list.render({ title: chapterTitle(result.bookId, result.chapter), verses: null });
+        listKey = "";
+        apply(result);
+      }
       if (autoShow) session.show();
       return true;
+    }
+    const chapterTitle = (bookId, chapter, tr = translation()) => `${BIBLE_BOOKS[bookId - 1][0]} ${chapter} \xB7 ${tr}`;
+    function renderList() {
+      const cur = reader.current();
+      const key = `${cur.translation}|${cur.bookId}|${cur.chapter}`;
+      if (key === listKey) return;
+      listKey = key;
+      list.render({ title: chapterTitle(cur.bookId, cur.chapter, cur.translation), verses: cur.verses });
+    }
+    function showPage() {
+      const cur = reader.current();
+      verseText.value = cur.page.text;
+      plainRef = cur.reference.replace(/ \(\d+ of \d+\)$/, "");
+      refLabel = cur.reference + " \u2014 " + cur.translation;
+      btnToPlan.disabled = false;
+      smart.setValue(plainRef);
+      hideResults();
+      list.highlight(cur.page.startVerse, cur.page.endVerse);
+      refresh();
+      setStatus(refLabel, "success");
+    }
+    function pickVerse(verse) {
+      if (busy) return;
+      const cur = reader.current();
+      if (cur && cur.translation !== translation()) {
+        lookup(`${BIBLE_BOOKS[cur.bookId - 1][0]} ${cur.chapter}:${verse}`, { autoShow: session.isLive || autoShowCb.checked });
+        return;
+      }
+      if (!reader.startAt(verse)) return;
+      showPage();
+      if (session.isLive || autoShowCb.checked) session.show();
+    }
+    function addChapterToPlan(e) {
+      const cur = reader.current();
+      if (!cur) return;
+      const book = BIBLE_BOOKS[cur.bookId - 1][0];
+      addToPlan(`${book} ${cur.chapter}:${cur.verses[0].n}-${cur.verses[cur.verses.length - 1].n}`, translation(), e.shiftKey);
     }
     async function loadReading(reference, translationKey) {
       if (busy) {
@@ -1291,6 +1707,25 @@
     async function step(dir) {
       if (!plainRef || busy) return;
       busy = true;
+      if (reader.active() && reader.current().translation !== translation()) reader.reset();
+      if (reader.active()) {
+        setStatus(dir > 0 ? "Next page..." : "Previous page...", "loading");
+        const moved = dir > 0 ? await reader.next() : await reader.prev();
+        busy = false;
+        if (moved.stale) return;
+        if (moved.end) {
+          setStatus("That is the end of the Bible.", "");
+          return;
+        }
+        if (moved.error) {
+          setStatus(moved.error, "error");
+          return;
+        }
+        renderList();
+        showPage();
+        if (session.isLive || autoShowCb.checked) session.show();
+        return;
+      }
       setStatus(dir > 0 ? "Next verse..." : "Previous verse...", "loading");
       const next = await stepReference(
         plainRef,
@@ -1347,6 +1782,7 @@
     languageSel.value = LANGUAGES.includes(saved.language) ? saved.language : "English";
     fillTranslations(saved.translation || "KJV");
     autoShowCb.checked = !!saved.autoShow;
+    list.setCollapsed(!!saved.versesCollapsed);
     languageSel.addEventListener("change", () => {
       fillTranslations();
       store.update({ language: languageSel.value, translation: translation() });
@@ -2550,12 +2986,6 @@ ${DELIMITER}
     $("tool-duplicates").addEventListener("click", removeDuplicates);
     $("tool-clear-all").addEventListener("click", clearLibrary);
     return { restore, render };
-  }
-
-  // src/overlay/style-math.js
-  var CARD_DEFAULT = { frosted: true, "frosted-light": true, pure: false, "sacred-light": true, custom: true };
-  function defaultShowCard(theme) {
-    return CARD_DEFAULT[theme] ?? true;
   }
 
   // src/dock/style/segmented.js

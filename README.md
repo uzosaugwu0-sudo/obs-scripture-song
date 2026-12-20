@@ -94,9 +94,10 @@ If you want a lower third you can show any time, with no plan involved, use the 
 One box does everything. Type a reference and press **Enter**, type a book name to get suggestions, or type words from a verse to search for it. Reference entry is forgiving: `Psalm 23:1`, `Ps 23:1`, `1st John 4:8`, `II Corinthians 5:17` and `Philipp 4:13` all work. Ambiguous shorthand like `Jo` is rejected rather than guessed, so you never get the wrong verse by accident.
 
 - **Quick books**: one-tap chips for the ten most-preached books
-- **Ranges**: `Romans 8:28-30`, up to 20 verses at once
+- **Ranges**: `Romans 8:28-30`, any length. A range too long for the card is shown a page at a time.
+- **Verses list**: once a verse is loaded, its whole chapter appears under the lookup box, one tap per verse. Tapping a verse starts a **page** there, with as many following verses as fit the card; the verses on screen are highlighted. The list scrolls and can be collapsed. **+ Chapter** adds the whole chapter to the plan (for example `John 3:1-36`).
 - **Edit before you show**: the verse text box is editable, so you can trim a long verse or fix spacing without affecting the lookup
-- **Next / Previous**: step through consecutive verses, rolling over chapter and book boundaries. While something is live, stepping updates the screen immediately.
+- **Next / Previous**: move page by page (a page is whole verses; a single very long verse is split into parts), rolling over chapter and book boundaries. While something is live, stepping updates the screen immediately. The card never grows past half the screen height: the overlay shrinks the text if it must. If a chapter cannot be loaded (offline, translation not bundled) the list says so and Next / Previous step one verse at a time.
 - **Word search**: type words you remember and pick the verse from the list
 - **Random**: a small button, with a choice of the whole Bible, Old or New Testament, the Gospels, or Psalms and Proverbs
 - **Auto Show**: send each verse to the stream the moment it is looked up
