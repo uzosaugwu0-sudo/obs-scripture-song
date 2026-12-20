@@ -61,3 +61,36 @@ export function computeBodyFontSize(text, sizeClass, scale) {
   }
   return Math.round(size * scale);
 }
+
+// The card never grows taller than this share of the screen (unless its own minimum height is taller).
+export const MAX_CARD_VH = 50;
+
+const REF_HEIGHT_PX = 1080;     // 1920x1080 reference screen for the page budget
+const REF_BODY_WIDTH_PX = 1560; // text width inside the card at that size
+const LINE_HEIGHT = 1.7;
+const AVG_GLYPH_EM = 0.55;      // conservative average character width, in em
+const BUDGET_MARGIN = 0.85;
+const MIN_BUDGET = 40;
+
+/** Characters that fit one page of verse text, from the text size class and the Overlay Scale. */
+export function pageBudget(sizeClass, scale) {
+  const cls = SIZE_RANGE[sizeClass] ? sizeClass : 'fs-md';
+  const capPx = Math.max(MAX_CARD_VH, MIN_HEIGHT_VH[cls] * scale) / 100 * REF_HEIGHT_PX;
+  const usable = capPx - (28 + 24) * scale - LABEL_REM[cls] * 16 * LINE_HEIGHT;
+  const font = SIZE_RANGE[cls].min * scale;   // long pages always render at the smallest size
+  const lines = Math.max(1, Math.floor(usable / (font * LINE_HEIGHT)));
+  const perLine = Math.max(1, Math.floor(REF_BODY_WIDTH_PX / (font * AVG_GLYPH_EM)));
+  return Math.max(MIN_BUDGET, Math.floor(lines * perLine * BUDGET_MARGIN));
+}
+
+/** The tallest the card may grow: MAX_CARD_VH of the screen, or its own minimum height if that is taller. */
+export function cardCapPx(screenPx, minHeightPx) {
+  return Math.max(MAX_CARD_VH / 100 * screenPx, minHeightPx);
+}
+
+/** The largest font size from startPx down (never below floorPx) whose measured height fits maxHeightPx. */
+export function fitFontSize(startPx, floorPx, measure, maxHeightPx) {
+  let px = startPx;
+  while (px > floorPx && measure(px) > maxHeightPx) px -= 1;
+  return Math.max(px, floorPx);
+}

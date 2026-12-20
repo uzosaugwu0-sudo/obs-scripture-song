@@ -1,7 +1,7 @@
 import { DEFAULTS, normalizeState } from '../core/state.js';
 import {
   THEME_BG, MIN_HEIGHT_VH, LABEL_REM,
-  hexToRgba, getScale, computeBodyFontSize, cardAlpha,
+  hexToRgba, getScale, computeBodyFontSize, cardAlpha, fitFontSize, cardCapPx,
 } from './style-math.js';
 import { splitLines } from './split-lines.js';
 import { remainingMs, formatClock, isStale } from './timer-clock.js';
@@ -28,6 +28,8 @@ const TIMER_SCALE   = 1.6;   // the digits are set a little larger than body tex
 const LT_NAME_SCALE = 0.9;    // lower third text sizes, as a fraction of the body size
 const LT_INFO_SCALE = 0.56;
 const LT_LOGO_SCALE = 1.2;    // picture height, as a multiple of the two text lines together
+const FIT_KINDS     = ['verse', 'song', 'announcement'];   // kinds whose text can outgrow the card
+const FIT_FLOOR_PX  = 18;
 
 export function createRenderer(doc = document, onError = () => {}) {
   const stage   = doc.getElementById('stage');
@@ -223,6 +225,20 @@ export function createRenderer(doc = document, onError = () => {}) {
     scaleText(body, 'fs-' + (state.fontSize || 'md'), getScale(state));
   }
 
+  /** Shrink the text until the card is no taller than MAX_CARD_VH of the screen (or its own minimum height). */
+  function fitCard(state) {
+    if (!FIT_KINDS.includes(state.kind)) return;
+    const screenPx = (doc.defaultView || window).innerHeight;
+    const minPx    = (parseFloat(card.style.minHeight) || 0) / 100 * screenPx;
+    const capPx    = cardCapPx(screenPx, minPx);
+    const start    = parseFloat(bodyEl.style.fontSize) || FIT_FLOOR_PX;
+    const px = fitFontSize(start, FIT_FLOOR_PX, (size) => {
+      bodyEl.style.fontSize = size + 'px';
+      return card.offsetHeight;
+    }, capPx);
+    bodyEl.style.fontSize = px + 'px';
+  }
+
   function restartLines() {
     stage.classList.remove('lines-go');
     void stage.offsetWidth;
@@ -236,6 +252,7 @@ export function createRenderer(doc = document, onError = () => {}) {
       applyStyles(state);
       fillContent(state);
       stage.classList.remove('hidden');
+      fitCard(state);   // after un-hiding, so the card has a real height to measure
       if (state.kind === 'timer') startTick(state.timer);
     };
 
