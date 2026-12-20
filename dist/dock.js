@@ -1536,7 +1536,7 @@
       const text = document.createElement("span");
       text.textContent = verse.text;
       button.append(number, text);
-      button.addEventListener("click", () => onPick(verse.n));
+      button.addEventListener("click", (e) => onPick(verse.n, e.shiftKey));
       li.appendChild(button);
       return { li, button, n: verse.n };
     }
@@ -1582,6 +1582,7 @@
     let plainRef = "";
     let refLabel = "";
     let busy = false;
+    let anchor = null;
     let listKey = "";
     const translation = () => translationSel.value || "KJV";
     const reader = createChapterReader({
@@ -1591,7 +1592,7 @@
     });
     const list = createVerseList({
       root: $("verses"),
-      onPick: (verse) => pickVerse(verse),
+      onPick: (verse, shift) => pickVerse(verse, shift),
       onChapter: (e) => addChapterToPlan(e),
       onToggle: (versesCollapsed) => store.update({ versesCollapsed })
     });
@@ -1674,14 +1675,18 @@
       refresh();
       setStatus(refLabel, "success");
     }
-    function pickVerse(verse) {
+    function pickVerse(verse, shift = false) {
       if (busy) return;
       const cur = reader.current();
-      if (cur && cur.translation !== translation()) {
+      if (!cur) return;
+      if (cur.translation !== translation()) {
         lookup(`${BIBLE_BOOKS[cur.bookId - 1][0]} ${cur.chapter}:${verse}`, { autoShow: session.isLive || autoShowCb.checked });
         return;
       }
-      if (!reader.startAt(verse, verse)) return;
+      const same = cur && anchor && anchor.page === cur.page;
+      const from = shift ? same ? anchor.verse : cur.page.startVerse : verse;
+      if (!reader.startAt(Math.min(from, verse), Math.max(from, verse))) return;
+      anchor = { verse: from, page: reader.current().page };
       showPage();
       if (session.isLive || autoShowCb.checked) session.show();
     }

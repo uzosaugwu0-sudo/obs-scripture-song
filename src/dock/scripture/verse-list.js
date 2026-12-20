@@ -29,7 +29,7 @@ export function createVerseList({ root, onPick, onChapter, onToggle }) {
     const text = document.createElement('span');
     text.textContent = verse.text;
     button.append(number, text);
-    button.addEventListener('click', () => onPick(verse.n));
+    button.addEventListener('click', (e) => onPick(verse.n, e.shiftKey));
     li.appendChild(button);
     return { li, button, n: verse.n };
   }
