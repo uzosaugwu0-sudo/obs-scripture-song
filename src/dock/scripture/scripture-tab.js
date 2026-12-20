@@ -26,7 +26,7 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
   });
   const list = createVerseList({
     root: $('verses'),
-    onPick: (verse, shift) => pickVerse(verse, shift),
+    onPick: (verse, keys) => pickVerse(verse, keys),
     onChapter: (e) => addChapterToPlan(e),
     onToggle: (versesCollapsed) => store.update({ versesCollapsed }),
   });
@@ -104,17 +104,17 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
   function showPage() {
     const cur = reader.current();
     verseText.value = cur.page.text;
-    plainRef = cur.reference.replace(/ \(\d+ of \d+\)$/, '');
+    plainRef = cur.span;   // always a plain range the lookup box and one-verse stepping can read
     refLabel = cur.reference + ' — ' + cur.translation;   // the translation the text really came from
     btnToPlan.disabled = false;
     smart.setValue(plainRef);
     hideResults();
-    list.highlight(cur.page.startVerse, cur.page.endVerse);
+    list.highlight(cur.page.verses);
     refresh();
     setStatus(refLabel, 'success');
   }
 
-  function pickVerse(verse, shift = false) {
+  function pickVerse(verse, { shift = false, toggle = false } = {}) {
     if (busy) return;
     const cur = reader.current();
     if (!cur) return;
@@ -122,11 +122,19 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
       lookup(`${BIBLE_BOOKS[cur.bookId - 1][0]} ${cur.chapter}:${verse}`, { autoShow: session.isLive || autoShowCb.checked });
       return;
     }
-    // A tap picks that one verse and remembers it. Shift-tap shows everything between that verse and this one.
-    const same = cur && anchor && anchor.page === cur.page;   // the anchor only counts while its page is still on screen
-    const from = shift ? (same ? anchor.verse : cur.page.startVerse) : verse;
-    if (!reader.startAt(Math.min(from, verse), Math.max(from, verse))) return;
-    anchor = { verse: from, page: reader.current().page };
+    if (toggle) {
+      // Ctrl/Cmd-tap adds the verse to what is on screen, or takes it out again (the last verse stays).
+      const shown = new Set(cur.page.verses);
+      if (!shown.delete(verse)) shown.add(verse);
+      if (!shown.size || !reader.startSet([...shown])) return;
+      anchor = { verse, page: reader.current().page };
+    } else {
+      // A tap picks that one verse and remembers it. Shift-tap shows everything between that verse and this one.
+      const same = anchor && anchor.page === cur.page;   // the anchor only counts while its page is still on screen
+      const from = shift ? (same ? anchor.verse : cur.page.startVerse) : verse;
+      if (!reader.startAt(Math.min(from, verse), Math.max(from, verse))) return;
+      anchor = { verse: from, page: reader.current().page };
+    }
     showPage();
     if (session.isLive || autoShowCb.checked) session.show();
   }
@@ -218,7 +226,15 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
   });
   autoShowCb.addEventListener('change', () => store.update({ autoShow: autoShowCb.checked }));
   verseText.addEventListener('input', refresh);
-  btnToPlan.addEventListener('click', (e) => { if (plainRef) addToPlan(plainRef, translation(), e.shiftKey); });
+  btnToPlan.addEventListener('click', (e) => {
+    if (!plainRef) return;
+    // A Ctrl-tap selection of separate verses becomes one reading per run (a reading is a single range).
+    const cur = reader.current();
+    const refs = cur && cur.groups.length > 1
+      ? cur.groups.map(([a, b]) => buildReference(BIBLE_BOOKS[cur.bookId - 1][0], cur.chapter, a, b))
+      : [plainRef];
+    refs.forEach((ref, i) => addToPlan(ref, translation(), i < refs.length - 1 ? true : e.shiftKey));
+  });
   btnRandom.addEventListener('click', async () => {
     setStatus('Picking a verse...', 'loading');
     const picked = await scripture.randomReference(translation(), randomScope.value);

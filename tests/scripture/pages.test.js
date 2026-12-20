@@ -40,6 +40,13 @@ describe('nextPage', () => {
     expect(page.parts).toBe(1);
     expect(nextPos).toEqual({ verse: 3, part: 0 });
   });
+  it('lists the verse numbers on the page', () => {
+    expect(nextPage(chapter, { verse: 1, part: 0 }, 20).page.verses).toEqual([1, 2]);
+    const gap = [V(1, 'a'), V(3, 'c'), V(7, 'g')];
+    expect(nextPage(gap, { verse: 1, part: 0 }, 1000).page.verses).toEqual([1, 3, 7]);
+    const long = [V(1, 'One two three four five six seven eight')];
+    expect(nextPage(long, { verse: 1, part: 0 }, 15).page.verses).toEqual([1]);
+  });
   it('always takes at least one verse', () => {
     const { page } = nextPage(chapter, { verse: 2, part: 0 }, 3);
     expect(page.startVerse).toBe(2);

@@ -1,5 +1,6 @@
 // Pure paging of a chapter: whole verses per page, a verse split only when it alone is too long.
-// Verse = { n, text }; Pos = { verse, part } (part is 0-based); Page = { startVerse, endVerse, part, parts, text, startPos, endPos }.
+// Verse = { n, text }; Pos = { verse, part } (part is 0-based);
+// Page = { startVerse, endVerse, verses (the numbers shown), part, parts, text, startPos, endPos }.
 
 const SENTENCE = /[^.!?。！？]+[.!?。！？]+["'”’)\]]*|[^.!?。！？]+$/g;
 const CLAUSE = /[^,;，；、]+[,;，；、]?/g;
@@ -50,7 +51,7 @@ const posOf = (verse, part = 0) => ({ verse, part });
 function splitPage(v, parts, part) {
   const p = Math.min(part, parts.length - 1);
   return {
-    startVerse: v.n, endVerse: v.n, part: p + 1, parts: parts.length, text: parts[p],
+    startVerse: v.n, endVerse: v.n, verses: [v.n], part: p + 1, parts: parts.length, text: parts[p],
     startPos: posOf(v.n, p), endPos: posOf(v.n, p),
   };
 }
@@ -58,7 +59,7 @@ function splitPage(v, parts, part) {
 function wholePage(group, text) {
   const first = group[0], last = group[group.length - 1];
   return {
-    startVerse: first.n, endVerse: last.n, part: 1, parts: 1, text,
+    startVerse: first.n, endVerse: last.n, verses: group.map((v) => v.n), part: 1, parts: 1, text,
     startPos: posOf(first.n), endPos: posOf(last.n),
   };
 }
