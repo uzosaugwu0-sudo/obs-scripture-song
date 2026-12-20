@@ -28,6 +28,13 @@ describe('fetchVerse', () => {
     expect((await api.fetchVerse('John 3:30-40', 'KJV')).error).toMatch(/not found in KJV/);
   });
 
+  it('reads a range across a missing verse and only fails when an end is missing', async () => {
+    const gap = [{ verse: 1, text: 'a' }, { verse: 2, text: 'b' }, { verse: 4, text: 'd' }];
+    const { api } = setup({ fetchImpl: async () => json(gap) });
+    expect((await api.fetchVerse('John 3:1-4', 'KJV')).text).toBe('a b d');
+    expect((await api.fetchVerse('John 3:1-5', 'KJV')).error).toMatch(/not found in KJV/);
+  });
+
   it('reports bad input with the old messages', async () => {
     const { api } = setup();
     expect((await api.fetchVerse('', 'KJV')).error).toBe('Enter a verse reference first.');

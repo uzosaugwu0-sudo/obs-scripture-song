@@ -99,6 +99,22 @@ test('without a loadable chapter the list says so and Next still steps one verse
   await expect(overlay.locator('#ov-body')).toContainText('Mocked verse 17');
 });
 
+test('after a translation change whose lookup failed, Next never shows the old translation under the new label', async ({ context }) => {
+  await context.route('https://bolls.life/get-chapter/**', (route) => route.fulfill({ status: 500, body: '[]' }));
+  await context.route('https://bolls.life/get-verse/NIV/43/3/16/', (route) => route.fulfill({ status: 500, body: '{}' }));
+  await context.route('https://bolls.life/get-verse/NIV/43/3/17/', (route) => route.fulfill({
+    contentType: 'application/json', body: JSON.stringify({ text: 'NIV seventeen' }),
+  }));
+  const { dock, overlay } = await openPair(context);
+  await lookup(dock, 'John 3:16');
+  await expect(dock.locator('#verse-text')).toHaveValue(/For God so loved/);
+  await dock.click('#btn-show');
+  await dock.selectOption('#translation-sel', 'NIV');
+  await dock.click('#btn-next');
+  await expect(overlay.locator('#ov-body')).toContainText('NIV seventeen');
+  await expect(overlay.locator('#ov-ref')).toContainText('NIV');
+});
+
 test('a whole-chapter plan reading loads as page 1 of that chapter', async ({ context }) => {
   const { dock } = await openPair(context);
   await lookup(dock, 'John 3:16');

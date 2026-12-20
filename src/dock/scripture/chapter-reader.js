@@ -15,8 +15,10 @@ export function createChapterReader({ api, getTranslation, getBudget }) {
 
   async function load(bookId, chapter) {
     const mine = ++token;
-    const result = await api.fetchChapter(getTranslation(), bookId, chapter);
-    return mine === token ? result : { stale: true };
+    const translation = getTranslation();
+    const result = await api.fetchChapter(translation, bookId, chapter);
+    if (mine !== token) return { stale: true };
+    return result.error ? result : { ...result, translation };
   }
 
   const firstPos = (verses) => ({ verse: verses[0].n, part: 0 });
@@ -29,7 +31,7 @@ export function createChapterReader({ api, getTranslation, getBudget }) {
     if (result.error) return false;
     const { page, nextPos } = nextPage(result.verses, { verse, part: 0 }, getBudget(), through);
     if (!page) return false;
-    cur = { bookId, chapter, verses: result.verses, page, nextPos };
+    cur = { bookId, chapter, verses: result.verses, translation: result.translation, page, nextPos };
     return true;
   }
 
@@ -60,7 +62,7 @@ export function createChapterReader({ api, getTranslation, getBudget }) {
     if (result.stale || result.error) return result;
     const { page, nextPos } = nextPage(result.verses, firstPos(result.verses), getBudget());
     history.push(cur);
-    cur = { bookId, chapter, verses: result.verses, page, nextPos };
+    cur = { bookId, chapter, verses: result.verses, translation: result.translation, page, nextPos };
     return { page };
   }
 
@@ -85,16 +87,16 @@ export function createChapterReader({ api, getTranslation, getBudget }) {
     if (result.stale || result.error) return result;
     const last = result.verses[result.verses.length - 1].n;
     const page = prevPage(result.verses, { verse: last + 1, part: 0 }, getBudget());
-    cur = { bookId, chapter, verses: result.verses, page, nextPos: null };
+    cur = { bookId, chapter, verses: result.verses, translation: result.translation, page, nextPos: null };
     return { page };
   }
 
   function current() {
     if (!cur) return null;
-    const { bookId, chapter, verses, page } = cur;
+    const { bookId, chapter, verses, page, translation } = cur;
     const part = page.parts > 1 ? ` (${page.part} of ${page.parts})` : '';
     return {
-      page, bookId, chapter, verses,
+      page, bookId, chapter, verses, translation,
       reference: buildReference(BIBLE_BOOKS[bookId - 1][0], chapter, page.startVerse, page.endVerse) + part,
     };
   }
@@ -106,5 +108,12 @@ export function createChapterReader({ api, getTranslation, getBudget }) {
     return open({ bookId, chapter, verse: page.startVerse, through: page.endVerse });
   }
 
-  return { open, startAt, next, prev, current, reload, active: () => cur !== null };
+  /** Forget the chapter (and drop any load still in flight), so stepping falls back to one verse at a time. */
+  function reset() {
+    token += 1;
+    cur = null;
+    history = [];
+  }
+
+  return { open, startAt, next, prev, current, reload, reset, active: () => cur !== null };
 }

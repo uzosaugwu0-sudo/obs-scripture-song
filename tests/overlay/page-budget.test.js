@@ -38,6 +38,10 @@ describe('fitFontSize', () => {
   it('keeps the start size when it already fits', () => {
     expect(fitFontSize(46, 18, (px) => px * 10, 1000)).toBe(46);
   });
+  it('never enlarges text that is already smaller than the floor', () => {
+    expect(fitFontSize(13, 18, () => 0, 100)).toBe(13);
+    expect(fitFontSize(13, 18, () => 999, 100)).toBe(13);
+  });
   it('stops at the floor when nothing fits', () => {
     expect(fitFontSize(46, 18, (px) => px * 1000, 300)).toBe(18);
   });

@@ -88,15 +88,15 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
     return true;
   }
 
-  const chapterTitle = (bookId, chapter) => `${BIBLE_BOOKS[bookId - 1][0]} ${chapter} · ${translation()}`;
+  const chapterTitle = (bookId, chapter, tr = translation()) => `${BIBLE_BOOKS[bookId - 1][0]} ${chapter} · ${tr}`;
 
   /** Draw the chapter's verse rows, but only when the chapter or translation changed. */
   function renderList() {
     const cur = reader.current();
-    const key = `${translation()}|${cur.bookId}|${cur.chapter}`;
+    const key = `${cur.translation}|${cur.bookId}|${cur.chapter}`;
     if (key === listKey) return;
     listKey = key;
-    list.render({ title: chapterTitle(cur.bookId, cur.chapter), verses: cur.verses });
+    list.render({ title: chapterTitle(cur.bookId, cur.chapter, cur.translation), verses: cur.verses });
   }
 
   /** Put the reader's current page in the text box and the live bar. */
@@ -104,7 +104,7 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
     const cur = reader.current();
     verseText.value = cur.page.text;
     plainRef = cur.reference.replace(/ \(\d+ of \d+\)$/, '');
-    refLabel = cur.reference + ' — ' + translation();
+    refLabel = cur.reference + ' — ' + cur.translation;   // the translation the text really came from
     btnToPlan.disabled = false;
     smart.setValue(plainRef);
     hideResults();
@@ -114,7 +114,13 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
   }
 
   function pickVerse(verse) {
-    if (busy || !reader.startAt(verse)) return;
+    if (busy) return;
+    const cur = reader.current();
+    if (cur && cur.translation !== translation()) {   // the list is still the old translation: look the verse up afresh
+      lookup(`${BIBLE_BOOKS[cur.bookId - 1][0]} ${cur.chapter}:${verse}`, { autoShow: session.isLive || autoShowCb.checked });
+      return;
+    }
+    if (!reader.startAt(verse)) return;
     showPage();
     if (session.isLive || autoShowCb.checked) session.show();
   }
@@ -141,6 +147,8 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
   async function step(dir) {
     if (!plainRef || busy) return;
     busy = true;
+    // The chapter on hand is in another translation than the one now chosen: step by single verses in the chosen one.
+    if (reader.active() && reader.current().translation !== translation()) reader.reset();
     if (reader.active()) {
       setStatus(dir > 0 ? 'Next page...' : 'Previous page...', 'loading');
       const moved = dir > 0 ? await reader.next() : await reader.prev();

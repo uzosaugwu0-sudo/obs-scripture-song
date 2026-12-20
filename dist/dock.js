@@ -877,10 +877,10 @@
           const got = await chapterVerses(tr, bookId, chapter);
           if (got.status === 404) return notFound;
           if (got.status) return { error: `Lookup failed (${got.status}). Try again.` };
+          const byNumber = new Map(got.verses.map((x) => [x.n, x.text]));
+          if (!byNumber.has(verse) || !byNumber.has(last)) return notFound;
           for (let v = verse; v <= last; v += 1) {
-            const found = got.verses.find((x) => x.n === v);
-            if (!found) return notFound;
-            texts.push(found.text);
+            if (byNumber.has(v)) texts.push(byNumber.get(v));
           }
         } else {
           const got = await getVerse(tr, bookId, chapter, verse);
@@ -1414,8 +1414,10 @@
     let token = 0;
     async function load(bookId, chapter) {
       const mine = ++token;
-      const result = await api.fetchChapter(getTranslation(), bookId, chapter);
-      return mine === token ? result : { stale: true };
+      const translation = getTranslation();
+      const result = await api.fetchChapter(translation, bookId, chapter);
+      if (mine !== token) return { stale: true };
+      return result.error ? result : { ...result, translation };
     }
     const firstPos = (verses) => ({ verse: verses[0].n, part: 0 });
     async function open({ bookId, chapter, verse, through = Infinity }) {
@@ -1426,7 +1428,7 @@
       if (result.error) return false;
       const { page, nextPos } = nextPage(result.verses, { verse, part: 0 }, getBudget(), through);
       if (!page) return false;
-      cur = { bookId, chapter, verses: result.verses, page, nextPos };
+      cur = { bookId, chapter, verses: result.verses, translation: result.translation, page, nextPos };
       return true;
     }
     function startAt(verse) {
@@ -1455,7 +1457,7 @@
       if (result.stale || result.error) return result;
       const { page, nextPos } = nextPage(result.verses, firstPos(result.verses), getBudget());
       history.push(cur);
-      cur = { bookId, chapter, verses: result.verses, page, nextPos };
+      cur = { bookId, chapter, verses: result.verses, translation: result.translation, page, nextPos };
       return { page };
     }
     async function prev() {
@@ -1479,18 +1481,19 @@
       if (result.stale || result.error) return result;
       const last = result.verses[result.verses.length - 1].n;
       const page = prevPage(result.verses, { verse: last + 1, part: 0 }, getBudget());
-      cur = { bookId, chapter, verses: result.verses, page, nextPos: null };
+      cur = { bookId, chapter, verses: result.verses, translation: result.translation, page, nextPos: null };
       return { page };
     }
     function current() {
       if (!cur) return null;
-      const { bookId, chapter, verses, page } = cur;
+      const { bookId, chapter, verses, page, translation } = cur;
       const part = page.parts > 1 ? ` (${page.part} of ${page.parts})` : "";
       return {
         page,
         bookId,
         chapter,
         verses,
+        translation,
         reference: buildReference(BIBLE_BOOKS[bookId - 1][0], chapter, page.startVerse, page.endVerse) + part
       };
     }
@@ -1499,7 +1502,12 @@
       const { bookId, chapter, page } = cur;
       return open({ bookId, chapter, verse: page.startVerse, through: page.endVerse });
     }
-    return { open, startAt, next, prev, current, reload, active: () => cur !== null };
+    function reset() {
+      token += 1;
+      cur = null;
+      history = [];
+    }
+    return { open, startAt, next, prev, current, reload, reset, active: () => cur !== null };
   }
 
   // src/dock/scripture/verse-list.js
@@ -1646,19 +1654,19 @@
       if (autoShow) session.show();
       return true;
     }
-    const chapterTitle = (bookId, chapter) => `${BIBLE_BOOKS[bookId - 1][0]} ${chapter} \xB7 ${translation()}`;
+    const chapterTitle = (bookId, chapter, tr = translation()) => `${BIBLE_BOOKS[bookId - 1][0]} ${chapter} \xB7 ${tr}`;
     function renderList() {
       const cur = reader.current();
-      const key = `${translation()}|${cur.bookId}|${cur.chapter}`;
+      const key = `${cur.translation}|${cur.bookId}|${cur.chapter}`;
       if (key === listKey) return;
       listKey = key;
-      list.render({ title: chapterTitle(cur.bookId, cur.chapter), verses: cur.verses });
+      list.render({ title: chapterTitle(cur.bookId, cur.chapter, cur.translation), verses: cur.verses });
     }
     function showPage() {
       const cur = reader.current();
       verseText.value = cur.page.text;
       plainRef = cur.reference.replace(/ \(\d+ of \d+\)$/, "");
-      refLabel = cur.reference + " \u2014 " + translation();
+      refLabel = cur.reference + " \u2014 " + cur.translation;
       btnToPlan.disabled = false;
       smart.setValue(plainRef);
       hideResults();
@@ -1667,7 +1675,13 @@
       setStatus(refLabel, "success");
     }
     function pickVerse(verse) {
-      if (busy || !reader.startAt(verse)) return;
+      if (busy) return;
+      const cur = reader.current();
+      if (cur && cur.translation !== translation()) {
+        lookup(`${BIBLE_BOOKS[cur.bookId - 1][0]} ${cur.chapter}:${verse}`, { autoShow: session.isLive || autoShowCb.checked });
+        return;
+      }
+      if (!reader.startAt(verse)) return;
       showPage();
       if (session.isLive || autoShowCb.checked) session.show();
     }
@@ -1693,6 +1707,7 @@
     async function step(dir) {
       if (!plainRef || busy) return;
       busy = true;
+      if (reader.active() && reader.current().translation !== translation()) reader.reset();
       if (reader.active()) {
         setStatus(dir > 0 ? "Next page..." : "Previous page...", "loading");
         const moved = dir > 0 ? await reader.next() : await reader.prev();

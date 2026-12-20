@@ -47,6 +47,23 @@ describe('open and current', () => {
   });
 });
 
+describe('translation of the loaded chapter', () => {
+  it('current() reports the translation the chapter was loaded in, even after the setting changes', async () => {
+    const { reader, state } = setup();
+    await reader.open({ bookId: JOHN, chapter: 3, verse: 1 });
+    state.translation = 'WEB';
+    expect(reader.current().translation).toBe('KJV');
+  });
+
+  it('reset() makes the reader inactive', async () => {
+    const { reader } = setup();
+    await reader.open({ bookId: JOHN, chapter: 3, verse: 1 });
+    reader.reset();
+    expect(reader.active()).toBe(false);
+    expect(reader.current()).toBeNull();
+  });
+});
+
 describe('startAt', () => {
   it('begins a page at the tapped verse', async () => {
     const { reader } = setup();

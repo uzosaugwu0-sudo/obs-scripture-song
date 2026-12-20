@@ -95,10 +95,11 @@ export function createScriptureApi({
         const got = await chapterVerses(tr, bookId, chapter);
         if (got.status === 404) return notFound;
         if (got.status) return { error: `Lookup failed (${got.status}). Try again.` };
+        // A translation may leave a verse out (or it comes back empty); only the two ends must exist.
+        const byNumber = new Map(got.verses.map((x) => [x.n, x.text]));
+        if (!byNumber.has(verse) || !byNumber.has(last)) return notFound;
         for (let v = verse; v <= last; v += 1) {
-          const found = got.verses.find((x) => x.n === v);
-          if (!found) return notFound;
-          texts.push(found.text);
+          if (byNumber.has(v)) texts.push(byNumber.get(v));
         }
       } else {
         const got = await getVerse(tr, bookId, chapter, verse);

@@ -88,9 +88,10 @@ export function cardCapPx(screenPx, minHeightPx) {
   return Math.max(MAX_CARD_VH / 100 * screenPx, minHeightPx);
 }
 
-/** The largest font size from startPx down (never below floorPx) whose measured height fits maxHeightPx. */
+/** The largest font size from startPx down (never below floorPx, and never above startPx) whose measured height fits maxHeightPx. */
 export function fitFontSize(startPx, floorPx, measure, maxHeightPx) {
+  const floor = Math.min(floorPx, startPx);   // text that is already smaller than the floor is left alone
   let px = startPx;
-  while (px > floorPx && measure(px) > maxHeightPx) px -= 1;
-  return Math.max(px, floorPx);
+  while (px > floor && measure(px) > maxHeightPx) px -= 1;
+  return px;
 }

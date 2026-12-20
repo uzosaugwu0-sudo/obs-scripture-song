@@ -284,9 +284,10 @@
     return Math.max(MAX_CARD_VH / 100 * screenPx, minHeightPx);
   }
   function fitFontSize(startPx, floorPx, measure, maxHeightPx) {
+    const floor = Math.min(floorPx, startPx);
     let px = startPx;
-    while (px > floorPx && measure(px) > maxHeightPx) px -= 1;
-    return Math.max(px, floorPx);
+    while (px > floor && measure(px) > maxHeightPx) px -= 1;
+    return px;
   }
 
   // src/overlay/split-lines.js
