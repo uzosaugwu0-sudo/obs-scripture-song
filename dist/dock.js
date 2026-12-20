@@ -410,7 +410,7 @@
     "showTitle",
     "showReference"
   ];
-  var PERSISTED_KEYS = [...STYLE_KEYS, "customColors", "bgImage", "language", "translation", "autoShow", "versesCollapsed"];
+  var PERSISTED_KEYS = [...STYLE_KEYS, "customColors", "bgImage", "language", "translation", "autoShow", "versesCollapsed", "onePerPage"];
   function pick(source, keys) {
     const out = {};
     for (const key of keys) if (key in source) out[key] = source[key];
@@ -1386,7 +1386,7 @@
     }
     return { page: wholePage(group, text), nextPos: after(j) };
   }
-  function prevPage(verses, pos, budget) {
+  function prevPage(verses, pos, budget, single = false) {
     if (pos.part > 0) {
       const v = verses.find((x) => x.n === pos.verse);
       return v ? splitPage(v, splitVerse(v.text, budget), pos.part - 1) : null;
@@ -1401,7 +1401,7 @@
     const group = [verses[k]];
     let text = verses[k].text.trim();
     let s = k - 1;
-    while (s >= 0 && verses[s].text.length <= budget && text.length + 1 + verses[s].text.trim().length <= budget) {
+    while (!single && s >= 0 && verses[s].text.length <= budget && text.length + 1 + verses[s].text.trim().length <= budget) {
       group.unshift(verses[s]);
       text = verses[s].text.trim() + " " + text;
       s -= 1;
@@ -1420,7 +1420,8 @@
     }
     return runs;
   }
-  function createChapterReader({ api, getTranslation, getBudget }) {
+  function createChapterReader({ api, getTranslation, getBudget, getSingle = () => false }) {
+    const cap = (verse, through = Infinity) => through === Infinity && getSingle() ? verse : through;
     let cur = null;
     let history = [];
     let token = 0;
@@ -1438,14 +1439,14 @@
       history = [];
       cur = null;
       if (result.error) return false;
-      const { page, nextPos } = nextPage(result.verses, { verse, part: 0 }, getBudget(), through);
+      const { page, nextPos } = nextPage(result.verses, { verse, part: 0 }, getBudget(), cap(verse, through));
       if (!page) return false;
       cur = { bookId, chapter, verses: result.verses, translation: result.translation, page, nextPos };
       return true;
     }
     function startAt(verse, through = Infinity) {
       if (!cur) return null;
-      const { page, nextPos } = nextPage(cur.verses, { verse, part: 0 }, getBudget(), through);
+      const { page, nextPos } = nextPage(cur.verses, { verse, part: 0 }, getBudget(), cap(verse, through));
       if (!page) return null;
       history = [];
       cur = { ...cur, page, nextPos, sel: null };
@@ -1475,7 +1476,7 @@
         return { page: page2 };
       }
       if (cur.nextPos) {
-        const { page: page2, nextPos: nextPos2 } = nextPage(cur.verses, cur.nextPos, getBudget());
+        const { page: page2, nextPos: nextPos2 } = nextPage(cur.verses, cur.nextPos, getBudget(), cap(cur.nextPos.verse));
         history.push(cur);
         cur = { ...cur, page: page2, nextPos: nextPos2 };
         return { page: page2 };
@@ -1488,7 +1489,7 @@
       }
       const result = await load(bookId, chapter);
       if (result.stale || result.error) return result;
-      const { page, nextPos } = nextPage(result.verses, firstPos(result.verses), getBudget());
+      const { page, nextPos } = nextPage(result.verses, firstPos(result.verses), getBudget(), cap(result.verses[0].n));
       history.push(cur);
       cur = { bookId, chapter, verses: result.verses, translation: result.translation, page, nextPos };
       return { page };
@@ -1499,7 +1500,7 @@
         cur = history.pop();
         return { page: cur.page };
       }
-      const before = prevPage(cur.verses, cur.page.startPos, getBudget());
+      const before = prevPage(cur.verses, cur.page.startPos, getBudget(), getSingle());
       if (before) {
         cur = { ...cur, page: before, nextPos: cur.page.startPos, sel: null };
         return { page: before };
@@ -1513,7 +1514,7 @@
       const result = await load(bookId, chapter);
       if (result.stale || result.error) return result;
       const last = result.verses[result.verses.length - 1].n;
-      const page = prevPage(result.verses, { verse: last + 1, part: 0 }, getBudget());
+      const page = prevPage(result.verses, { verse: last + 1, part: 0 }, getBudget(), getSingle());
       cur = { bookId, chapter, verses: result.verses, translation: result.translation, page, nextPos: null };
       return { page };
     }
@@ -1609,7 +1610,7 @@
 
   // src/dock/scripture/scripture-tab.js
   function initScriptureTab({ session, scripture, store, setStatus, refresh, addToPlan, isPicking = () => false }) {
-    const verseText = $("verse-text"), languageSel = $("language-sel"), translationSel = $("translation-sel"), autoShowCb = $("auto-show-cb"), randomScope = $("random-scope"), btnRandom = $("btn-random"), btnToPlan = $("btn-verse-to-plan"), results = $("search-results");
+    const verseText = $("verse-text"), languageSel = $("language-sel"), translationSel = $("translation-sel"), autoShowCb = $("auto-show-cb"), onePerPageCb = $("one-per-page-cb"), randomScope = $("random-scope"), btnRandom = $("btn-random"), btnToPlan = $("btn-verse-to-plan"), results = $("search-results");
     let plainRef = "";
     let refLabel = "";
     let busy = false;
@@ -1619,7 +1620,8 @@
     const reader = createChapterReader({
       api: scripture,
       getTranslation: translation,
-      getBudget: () => pageBudget("fs-" + (store.get().fontSize || "md"), getScale(store.get()))
+      getBudget: () => pageBudget("fs-" + (store.get().fontSize || "md"), getScale(store.get())),
+      getSingle: () => onePerPageCb.checked
     });
     const list = createVerseList({
       root: $("verses"),
@@ -1825,6 +1827,7 @@
     languageSel.value = LANGUAGES.includes(saved.language) ? saved.language : "English";
     fillTranslations(saved.translation || "KJV");
     autoShowCb.checked = !!saved.autoShow;
+    onePerPageCb.checked = !!saved.onePerPage;
     list.setCollapsed(!!saved.versesCollapsed);
     languageSel.addEventListener("change", () => {
       fillTranslations();
@@ -1835,6 +1838,7 @@
       if (plainRef) lookup(plainRef);
     });
     autoShowCb.addEventListener("change", () => store.update({ autoShow: autoShowCb.checked }));
+    onePerPageCb.addEventListener("change", () => store.update({ onePerPage: onePerPageCb.checked }));
     verseText.addEventListener("input", refresh);
     btnToPlan.addEventListener("click", (e) => {
       if (!plainRef) return;

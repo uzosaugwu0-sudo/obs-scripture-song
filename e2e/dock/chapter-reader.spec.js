@@ -82,6 +82,26 @@ test('+ Plan adds each run of a Ctrl-tap selection as its own reading', async ({
   await expect(dock.locator('#plan-list')).toContainText('John 3:12');
 });
 
+test('One verse per page makes Next and Previous step one verse at a time, and is remembered', async ({ context }) => {
+  const { dock, overlay } = await openPair(context);
+  await dock.click('#tab-scripture');
+  await dock.check('#one-per-page-cb');
+  await lookup(dock, 'John 3:1');
+  await expect(rows(dock)).toHaveCount(36);
+  await dock.click('#btn-show');
+  await dock.click('#btn-next');
+  await expect(overlay.locator('#ov-ref')).toContainText('John 3:2');
+  await expect(overlay.locator('#ov-ref')).not.toContainText('John 3:2-');
+  await dock.click('#btn-next');
+  await expect(overlay.locator('#ov-ref')).toContainText('John 3:3');
+  await expect(overlay.locator('#ov-ref')).not.toContainText('John 3:3-');
+  await dock.click('#btn-prev');
+  await expect(overlay.locator('#ov-ref')).toContainText('John 3:2');
+  await dock.reload();
+  await dock.click('#tab-scripture');
+  await expect(dock.locator('#one-per-page-cb')).toBeChecked();
+});
+
 test('Shift-tap with nothing tapped yet ranges from the verse on screen', async ({ context }) => {
   const { dock } = await openPair(context);
   await lookup(dock, 'John 3:7');

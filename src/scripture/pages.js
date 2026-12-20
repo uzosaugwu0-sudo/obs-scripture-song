@@ -90,7 +90,7 @@ export function nextPage(verses, pos, budget, through = Infinity) {
 }
 
 /** The page that ends just before `pos`, or null when `pos` is the very start. */
-export function prevPage(verses, pos, budget) {
+export function prevPage(verses, pos, budget, single = false) {
   if (pos.part > 0) {
     const v = verses.find((x) => x.n === pos.verse);
     return v ? splitPage(v, splitVerse(v.text, budget), pos.part - 1) : null;
@@ -104,7 +104,7 @@ export function prevPage(verses, pos, budget) {
   const group = [verses[k]];
   let text = verses[k].text.trim();
   let s = k - 1;
-  while (s >= 0 && verses[s].text.length <= budget && text.length + 1 + verses[s].text.trim().length <= budget) {
+  while (!single && s >= 0 && verses[s].text.length <= budget && text.length + 1 + verses[s].text.trim().length <= budget) {
     group.unshift(verses[s]);
     text = verses[s].text.trim() + ' ' + text;
     s -= 1;

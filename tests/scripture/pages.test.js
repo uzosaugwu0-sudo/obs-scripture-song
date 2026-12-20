@@ -85,6 +85,10 @@ describe('prevPage', () => {
     expect(page.startVerse).toBe(1);
     expect(page.endVerse).toBe(2);
   });
+  it('with single, takes only the one verse before pos', () => {
+    const page = prevPage(chapter, { verse: 3, part: 0 }, 1000, true);
+    expect([page.startVerse, page.endVerse]).toEqual([2, 2]);
+  });
   it('returns null at the very start', () => {
     expect(prevPage(chapter, { verse: 1, part: 0 }, 20)).toBeNull();
   });
