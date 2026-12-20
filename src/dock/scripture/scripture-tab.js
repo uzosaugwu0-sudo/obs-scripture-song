@@ -9,7 +9,7 @@ import { createVerseList } from './verse-list.js';
 
 export function initScriptureTab({ session, scripture, store, setStatus, refresh, addToPlan, isPicking = () => false }) {
   const verseText = $('verse-text'), languageSel = $('language-sel'), translationSel = $('translation-sel'),
-        autoShowCb = $('auto-show-cb'), randomScope = $('random-scope'), btnRandom = $('btn-random'), btnToPlan = $('btn-verse-to-plan'),
+        autoShowCb = $('auto-show-cb'), onePerPageCb = $('one-per-page-cb'), randomScope = $('random-scope'), btnRandom = $('btn-random'), btnToPlan = $('btn-verse-to-plan'),
         results = $('search-results');
 
   let plainRef = '';   // "John 3:16", used for stepping
@@ -23,6 +23,7 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
     api: scripture,
     getTranslation: translation,
     getBudget: () => pageBudget('fs-' + (store.get().fontSize || 'md'), getScale(store.get())),
+    getSingle: () => onePerPageCb.checked,
   });
   const list = createVerseList({
     root: $('verses'),
@@ -214,6 +215,7 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
   languageSel.value = LANGUAGES.includes(saved.language) ? saved.language : 'English';
   fillTranslations(saved.translation || 'KJV');
   autoShowCb.checked = !!saved.autoShow;
+  onePerPageCb.checked = !!saved.onePerPage;
   list.setCollapsed(!!saved.versesCollapsed);
 
   languageSel.addEventListener('change', () => {
@@ -225,6 +227,7 @@ export function initScriptureTab({ session, scripture, store, setStatus, refresh
     if (plainRef) lookup(plainRef);
   });
   autoShowCb.addEventListener('change', () => store.update({ autoShow: autoShowCb.checked }));
+  onePerPageCb.addEventListener('change', () => store.update({ onePerPage: onePerPageCb.checked }));
   verseText.addEventListener('input', refresh);
   btnToPlan.addEventListener('click', (e) => {
     if (!plainRef) return;

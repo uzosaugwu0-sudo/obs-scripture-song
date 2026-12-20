@@ -7,7 +7,7 @@ const chapterOf = (count = 10) => Array.from({ length: count }, (_, i) => ({ n: 
 function setup({ translation = 'KJV', fetchChapter } = {}) {
   const state = { translation };
   const api = { fetchChapter: vi.fn(fetchChapter || (async () => ({ verses: chapterOf() }))) };
-  const reader = createChapterReader({ api, getTranslation: () => state.translation, getBudget: () => 25 });
+  const reader = createChapterReader({ api, getTranslation: () => state.translation, getBudget: () => 25, getSingle: () => !!state.single });
   return { reader, api, state };
 }
 const JOHN = 43;
@@ -61,6 +61,47 @@ describe('translation of the loaded chapter', () => {
     reader.reset();
     expect(reader.active()).toBe(false);
     expect(reader.current()).toBeNull();
+  });
+});
+
+describe('one verse per page', () => {
+  it('Next and Previous step a verse at a time, from a typed lookup, a tap and across chapters', async () => {
+    const { reader, state } = setup();
+    state.single = true;
+    await reader.open({ bookId: JOHN, chapter: 3, verse: 1 });
+    expect([start(reader), end(reader)]).toEqual([1, 1]);
+    await reader.next();
+    expect([start(reader), end(reader)]).toEqual([2, 2]);
+    reader.startAt(5, 5);
+    await reader.prev();
+    expect([start(reader), end(reader)]).toEqual([4, 4]);
+    await reader.next();
+    expect([start(reader), end(reader)]).toEqual([5, 5]);
+    await reader.next();
+    expect([start(reader), end(reader)]).toEqual([6, 6]);
+    reader.startAt(10, 10);
+    await reader.next();
+    expect(reader.current().reference).toBe('John 4:1');
+    await reader.prev();
+    expect(reader.current().reference).toBe('John 3:10');
+  });
+
+  it('a typed range still shows what was asked for, then Next steps one verse at a time', async () => {
+    const { reader, state } = setup();
+    state.single = true;
+    await reader.open({ bookId: JOHN, chapter: 3, verse: 2, through: 6 });
+    expect([start(reader), end(reader)]).toEqual([2, 5]);
+    await reader.next();
+    expect([start(reader), end(reader)]).toEqual([6, 6]);
+  });
+
+  it('turning it off goes back to filling the card', async () => {
+    const { reader, state } = setup();
+    state.single = true;
+    await reader.open({ bookId: JOHN, chapter: 3, verse: 1 });
+    state.single = false;
+    await reader.next();
+    expect([start(reader), end(reader)]).toEqual([2, 5]);
   });
 });
 

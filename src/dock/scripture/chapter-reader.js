@@ -20,7 +20,9 @@ function runsOf(numbers, chapterVerses) {
   return runs;
 }
 
-export function createChapterReader({ api, getTranslation, getBudget }) {
+export function createChapterReader({ api, getTranslation, getBudget, getSingle = () => false }) {
+  // With "one verse per page" on, anything without an explicit range stops after its first verse.
+  const cap = (verse, through = Infinity) => (through === Infinity && getSingle() ? verse : through);
   let cur = null;
   let history = [];
   let token = 0;
@@ -41,7 +43,7 @@ export function createChapterReader({ api, getTranslation, getBudget }) {
     history = [];
     cur = null;
     if (result.error) return false;
-    const { page, nextPos } = nextPage(result.verses, { verse, part: 0 }, getBudget(), through);
+    const { page, nextPos } = nextPage(result.verses, { verse, part: 0 }, getBudget(), cap(verse, through));
     if (!page) return false;
     cur = { bookId, chapter, verses: result.verses, translation: result.translation, page, nextPos };
     return true;
@@ -49,7 +51,7 @@ export function createChapterReader({ api, getTranslation, getBudget }) {
 
   function startAt(verse, through = Infinity) {
     if (!cur) return null;
-    const { page, nextPos } = nextPage(cur.verses, { verse, part: 0 }, getBudget(), through);
+    const { page, nextPos } = nextPage(cur.verses, { verse, part: 0 }, getBudget(), cap(verse, through));
     if (!page) return null;
     history = [];
     cur = { ...cur, page, nextPos, sel: null };
@@ -83,7 +85,7 @@ export function createChapterReader({ api, getTranslation, getBudget }) {
       return { page };
     }
     if (cur.nextPos) {
-      const { page, nextPos } = nextPage(cur.verses, cur.nextPos, getBudget());
+      const { page, nextPos } = nextPage(cur.verses, cur.nextPos, getBudget(), cap(cur.nextPos.verse));
       history.push(cur);
       cur = { ...cur, page, nextPos };
       return { page };
@@ -96,7 +98,7 @@ export function createChapterReader({ api, getTranslation, getBudget }) {
     }
     const result = await load(bookId, chapter);
     if (result.stale || result.error) return result;
-    const { page, nextPos } = nextPage(result.verses, firstPos(result.verses), getBudget());
+    const { page, nextPos } = nextPage(result.verses, firstPos(result.verses), getBudget(), cap(result.verses[0].n));
     history.push(cur);
     cur = { bookId, chapter, verses: result.verses, translation: result.translation, page, nextPos };
     return { page };
@@ -108,7 +110,7 @@ export function createChapterReader({ api, getTranslation, getBudget }) {
       cur = history.pop();
       return { page: cur.page };
     }
-    const before = prevPage(cur.verses, cur.page.startPos, getBudget());
+    const before = prevPage(cur.verses, cur.page.startPos, getBudget(), getSingle());
     if (before) {
       cur = { ...cur, page: before, nextPos: cur.page.startPos, sel: null };
       return { page: before };
@@ -122,7 +124,7 @@ export function createChapterReader({ api, getTranslation, getBudget }) {
     const result = await load(bookId, chapter);
     if (result.stale || result.error) return result;
     const last = result.verses[result.verses.length - 1].n;
-    const page = prevPage(result.verses, { verse: last + 1, part: 0 }, getBudget());
+    const page = prevPage(result.verses, { verse: last + 1, part: 0 }, getBudget(), getSingle());
     cur = { bookId, chapter, verses: result.verses, translation: result.translation, page, nextPos: null };
     return { page };
   }
